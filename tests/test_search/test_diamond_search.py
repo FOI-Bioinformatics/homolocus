@@ -147,6 +147,17 @@ def test_self_search_excludes_self_hits_but_keeps_paralogs(tmp_path, proteins) -
 
 
 @pytest.mark.diamond
+def test_identical_repeat_rich_protein_aligns_over_its_whole_length(tmp_path, proteins) -> None:
+    # Like LEE espF: a unique part followed by four copies of one repeat (spec 6.2).
+    protein = proteins.random(120) + proteins.random(45) * 4
+    index = ProteinIndex.build(genes("r", protein), genes("t", protein))
+    (unmasked,) = aggregate(search(index, DiamondSearch(), tmp_path / "none.tsv"))
+    assert unmasked.query_coverage == 1.0
+    masked = aggregate(search(index, DiamondSearch(masking="tantan"), tmp_path / "tantan.tsv"))
+    assert all(pair.query_coverage < 1.0 for pair in masked)
+
+
+@pytest.mark.diamond
 def test_threads_setting_runs_and_gives_the_same_alignments(tmp_path, proteins) -> None:
     query = proteins.random(300)
     target = genes("t", proteins.mutate(query, 0.7), proteins.mutate(query, 0.6))

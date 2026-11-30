@@ -13,7 +13,7 @@ import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
-from homolocus.config import DiamondSearch
+from homolocus.config import DiamondSearch, Masking
 from homolocus.coordinates import to_zero_based
 from homolocus.models.alignment import Alignment
 from homolocus.search.protein_index import ProteinIndex
@@ -95,10 +95,16 @@ def blastp_command(
         str(config.max_target_seqs),
         "--max-hsps",
         str(config.max_hsps),
+        "--masking",
+        MASKING_FLAGS[config.masking],
         *_sensitivity(config),
         "--quiet",
         *_threads(config),
     ]
+
+
+MASKING_FLAGS: dict[Masking, str] = {"none": "0", "tantan": "1"}
+"""DIAMOND ``--masking`` values, in the numeric form DIAMOND 2.0 documented."""
 
 
 def _sensitivity(config: DiamondSearch) -> list[str]:
