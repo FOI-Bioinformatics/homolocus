@@ -28,7 +28,7 @@ homolocus needs Python 3.13 or later and the DIAMOND executable.
 2. Install homolocus from a checkout of this repository (it isn't on PyPI yet):
 
 ```bash
-git clone https://github.com/emilhaegglund/homolocus.git
+git clone https://github.com/FOI-Bioinformatics/homolocus.git
 cd homolocus
 pip install .
 ```
