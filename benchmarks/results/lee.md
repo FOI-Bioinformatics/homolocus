@@ -12,9 +12,9 @@ default settings; it asserts nothing. See section 18 of the specification.
 
 | Genome | LEE expected | Candidates | Best score | Reference coverage | Missing families | Flags |
 |---|---|---|---|---|---|---|
-| O157:H7 Sakai | yes | 1 | 0.990 | 0.97 | 1 | - |
-| O157:H7 EDL933 | yes | 1 | 0.990 | 0.97 | 1 | - |
-| O127:H6 E2348/69 | yes | 1 | 0.964 | 0.97 | 1 | - |
+| O157:H7 Sakai | yes | 1 | 1.000 | 1.00 | 0 | - |
+| O157:H7 EDL933 | yes | 1 | 1.000 | 1.00 | 0 | - |
+| O127:H6 E2348/69 | yes | 1 | 0.974 | 1.00 | 0 | - |
 | K-12 MG1655 | no | 0 | - | - | - | - |
 | CFT073 | no | 0 | - | - | - | - |
 
@@ -22,9 +22,9 @@ default settings; it asserts nothing. See section 18 of the specification.
 
 | Genome | Rank | Location | Score | content | similarity | order | orientation | spacing |
 |---|---|---|---|---|---|---|---|---|
-| O157:H7 Sakai | #1 | NC_002695.2:4590213-4622741 | 0.990 | 0.974 | 1.000 | 1.000 | 1.000 | 1.000 |
-| O157:H7 EDL933 | #1 | AE005174.2:4659071-4691599 | 0.990 | 0.974 | 1.000 | 1.000 | 1.000 | 1.000 |
-| O127:H6 E2348/69 | #1 | FM180568.1:4103271-4136389 | 0.964 | 0.974 | 0.916 | 1.000 | 1.000 | 0.982 |
+| O157:H7 Sakai | #1 | NC_002695.2:4589382-4622741 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| O157:H7 EDL933 | #1 | AE005174.2:4658240-4691599 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| O127:H6 E2348/69 | #1 | FM180568.1:4103271-4136389 | 0.974 | 1.000 | 0.914 | 1.000 | 1.000 | 0.993 |
 
 ## Families not represented
 
@@ -34,8 +34,8 @@ reached the coverage a matching event needs (spec 7.2, either side); or
 because no copy covered enough of the reference gene to count as represented
 (spec 7.7, the reference side only).
 
-- **O157:H7 Sakai**: F001 espF (best match 100 % identity, coverage 0.47 of the reference gene and 0.47 of the target gene).
-- **O157:H7 EDL933**: F001 espF (best match 100 % identity, coverage 0.47 of the reference gene and 0.47 of the target gene).
-- **O127:H6 E2348/69**: F001 espF (best match 97 % identity, coverage 0.45 of the reference gene and 0.54 of the target gene).
+- **O157:H7 Sakai**: none.
+- **O157:H7 EDL933**: none.
+- **O127:H6 E2348/69**: none.
 - **K-12 MG1655**: no candidate.
 - **CFT073**: no candidate.
