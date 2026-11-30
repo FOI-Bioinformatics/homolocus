@@ -459,7 +459,7 @@ search = DiamondSearch(
 
 - **[DECIDED]** `evalue` is the pair-level threshold applied to a pair's best HSP (5.7). DIAMOND's own `--evalue` receives the looser per-HSP cutoff `hsp_evalue` (default 1e-3, never stricter than `evalue`), so weak secondary HSPs of real matches survive and count toward coverage.
 - **[DECIDED]** `threads` sets the number of threads for both `diamond makedb` and `diamond blastp`. `None` passes no flag, leaving DIAMOND's default.
-- **[PROPOSED]** DIAMOND 2.0 or newer is required. The installed version is checked at runtime and recorded in the run metadata.
+- **[PROPOSED]** DIAMOND 2.2.9 or newer is required, the version CI tests against. The installed version is checked at runtime and recorded in the run metadata. With DIAMOND 2.1.19, the local test suite stalled at 0 % CPU six times. No stall has been seen with 2.2.9 in CI.
 - **[PROPOSED]** `timeout` limits how long each `diamond makedb` and `diamond blastp` command may run, in seconds (default 3600). A command that runs over is stopped, and the run fails with a DIAMOND error (exit 1) that names the command and the limit and says DIAMOND may have stalled. `None` sets no limit; a set value must be positive. DIAMOND has been seen to stall at 0 % CPU without exiting; the limit turns that into an error. A stopped search is not retried automatically.
 - **[PROPOSED]** `masking` sets DIAMOND's `--masking` for blastp (`"none"` → 0, `"tantan"` → 1), always passed explicitly. Default `"none"`. With tantan, an identical repeat-rich protein (LEE espF) aligned over 47 % of its length and was reported as missing (`benchmarks/results/lee.md`). The protection against chance hits that masking gives matters less in a search against one genome.
 
@@ -1067,6 +1067,7 @@ Cover biological edge cases, not only successful parsing. Use small synthetic ge
 38. A per-command DIAMOND `timeout` (default 3600 s) that turns a stalled search into an error, with no automatic retry, 6.2, 13.
 39. DIAMOND `masking` setting, default `"none"`, after the LEE benchmark showed default masking hiding the repeats of an identical protein, 6.2, 13, 17.
 40. Python 3.13 or newer, tested on 3.13 and 3.14, with dependency floors raised to the first releases that ship Python 3.13 wheels, 15.
+41. Minimum DIAMOND raised from 2.0 (item 16) to 2.2.9, the version CI tests, after repeated stalls with 2.1.19, 6.2.
 
 **Still open:**
 

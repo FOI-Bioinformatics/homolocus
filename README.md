@@ -18,13 +18,13 @@ It tolerates:
 
 homolocus needs Python 3.13 or later and the DIAMOND executable.
 
-1. Install DIAMOND 2.0 or later and put `diamond` on your `PATH`. With conda or mamba:
+1. Install DIAMOND 2.2.9 or later and put `diamond` on your `PATH`. With conda or mamba:
 
     ```bash
-    conda install -c conda-forge -c bioconda diamond
+    conda install -c conda-forge -c bioconda "diamond>=2.2.9"
     ```
 
-    Or take a binary from its [releases](https://github.com/bbuchfink/diamond/releases). CI uses DIAMOND 2.2.9. Check with `diamond version`.
+    Or take a binary from its [releases](https://github.com/bbuchfink/diamond/releases). CI tests DIAMOND 2.2.9. Check with `diamond version`.
 2. Install homolocus from a checkout of this repository (it isn't on PyPI yet):
 
 ```bash
@@ -301,7 +301,7 @@ Weights are normalised to sum to 1.
 Every error is one line on stderr and stops the run before writing anything.
 
 - **`DIAMOND executable 'diamond' not found on PATH`** — install DIAMOND (see Install). If it lives somewhere unusual, add that directory to `PATH`.
-- **`DIAMOND 2.0 or newer is required; found 1.x`** — an old DIAMOND is first on `PATH`. Check with `diamond version`.
+- **`DIAMOND 2.2.9 or newer is required; found 2.1.19`** — an older DIAMOND is first on `PATH`. Check with `diamond version`, and upgrade it (`conda install -c conda-forge -c bioconda "diamond>=2.2.9"`).
 - **`record 'X' has no sequence`** — the GenBank file holds annotation without the sequence. On NCBI, download "GenBank (full)" rather than "GenBank"; files saved from a viewer are often sequence-less too.
 - **`min_matches 3 exceeds the 2 reference families`** — the reference region has fewer families than a candidate must represent. Use a larger region, or lower `--min-matches`.
 - **`the reference region has no searchable protein-coding genes`** — the coordinates are wrong, the region has no CDS, or every CDS was skipped (pseudogene, compound location, untranslatable). `analysis.json` lists what was skipped.

@@ -16,7 +16,7 @@ from genome_files import genbank
 from homolocus import RegionFinder
 from sample_world import results as sample_results
 
-MISSING_DIAMOND = "DIAMOND executable not found on PATH; install DIAMOND 2.0+"
+MISSING_DIAMOND = "DIAMOND executable not found on PATH; install DIAMOND 2.2.9 or newer"
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

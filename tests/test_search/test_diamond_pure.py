@@ -216,16 +216,35 @@ def test_line_numbers_count_from_one_including_blank_lines() -> None:
 
 @pytest.mark.parametrize(
     ("text", "version"),
-    [("diamond version 2.2.9\n", "2.2.9"), ("diamond version 2.0.0", "2.0.0")],
+    [
+        ("diamond version 2.2.9\n", "2.2.9"),
+        ("diamond version 2.2.10", "2.2.10"),
+        ("diamond version 2.3.0", "2.3.0"),
+        ("diamond version 3.0.0", "3.0.0"),
+    ],
 )
 def test_supported_versions(text: str, version: str) -> None:
     assert parse_version(text) == version
 
 
-@pytest.mark.parametrize("text", ["diamond version 0.9.36", "diamond version 1.99.0"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "diamond version 0.9.36",
+        "diamond version 1.99.0",
+        "diamond version 2.0.0",
+        "diamond version 2.1.19",
+        "diamond version 2.2.8",
+    ],
+)
 def test_old_versions_are_rejected(text: str) -> None:
-    with pytest.raises(DiamondError, match="2.0 or newer"):
+    with pytest.raises(DiamondError, match=r"2\.2\.9 or newer"):
         parse_version(text)
+
+
+def test_old_version_error_names_the_found_version() -> None:
+    with pytest.raises(DiamondError, match=r"found 2\.1\.19"):
+        parse_version("diamond version 2.1.19")
 
 
 def test_unreadable_version_is_rejected() -> None:

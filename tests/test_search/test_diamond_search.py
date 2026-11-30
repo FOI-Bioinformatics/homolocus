@@ -32,19 +32,19 @@ def genes(contig_id: str, *sequences: str | None) -> list[Gene]:
 
 
 def test_missing_executable_gives_a_clear_error() -> None:
-    with pytest.raises(DiamondNotFoundError, match="not found"):
+    with pytest.raises(DiamondNotFoundError, match=r"not found.*install DIAMOND 2\.2\.9 or newer"):
         diamond_version("no-such-diamond-executable")
 
 
 def test_version_is_read_from_the_executable(tmp_path) -> None:
-    executable = fake_diamond(tmp_path, 'echo "diamond version 2.1.0"\n')
-    assert diamond_version(executable) == "2.1.0"
+    executable = fake_diamond(tmp_path, 'echo "diamond version 2.2.9"\n')
+    assert diamond_version(executable) == "2.2.9"
 
 
 def test_a_diamond_command_that_runs_over_its_timeout_is_stopped(tmp_path, proteins) -> None:
     executable = fake_diamond(
         tmp_path,
-        'if [ "$1" = version ]; then echo "diamond version 2.1.0"; exit 0; fi\nexec sleep 30\n',
+        'if [ "$1" = version ]; then echo "diamond version 2.2.9"; exit 0; fi\nexec sleep 30\n',
     )
     index = ProteinIndex.build(genes("r", proteins.random(50)), genes("t", proteins.random(50)))
     started = time.monotonic()
@@ -56,7 +56,7 @@ def test_a_diamond_command_that_runs_over_its_timeout_is_stopped(tmp_path, prote
 def test_failing_diamond_raises_with_its_message(tmp_path, proteins) -> None:
     executable = fake_diamond(
         tmp_path,
-        'if [ "$1" = version ]; then echo "diamond version 2.1.0"; exit 0; fi\n'
+        'if [ "$1" = version ]; then echo "diamond version 2.2.9"; exit 0; fi\n'
         'echo "database error" >&2; exit 3\n',
     )
     index = ProteinIndex.build(genes("r", proteins.random(50)), genes("t", proteins.random(50)))
