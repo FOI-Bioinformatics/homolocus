@@ -48,11 +48,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.13", "3.14"]
         deps: [latest]
         include:
           # The dependency floors in pyproject.toml, installed exactly (spec 15).
-          - python-version: "3.10"
+          - python-version: "3.13"
             deps: minimum
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,7 +92,6 @@ jobs:
           for requirement in requires("homolocus"):
               if "extra ==" not in requirement:
                   print(requirement.replace(">=", "=="))
-          print("numpy<2")  # pandas 2.0 is built against NumPy 1
           EOF
           cat floors.txt
           python -m pip install -e . pytest pytest-cov hypothesis -c floors.txt

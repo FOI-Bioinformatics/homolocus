@@ -24,6 +24,7 @@ All notable changes to homolocus are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- homolocus now needs Python 3.13 or newer and is tested on 3.13 and 3.14. The dependency floors rise to the first releases with Python 3.13 wheels: Biopython 1.85, pandas 2.2.3, Matplotlib 3.9.2, Pyrodigal 3.6.2. `SkipReason` is now a `StrEnum`; its values and comparisons are unchanged.
 - Plots label gene arrows by `/gene` name, else family ID, on two alternating rows. The legend wraps to fit the figure, and missing families are no longer noted on plot lines.
 - Products such as "hypothetical protein" no longer name a family.
 - Genomes read from files are named after the file (`Genome.name`), so `analysis.json` now records `target.name` instead of `null`.
