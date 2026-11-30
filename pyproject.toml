@@ -28,10 +28,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/emilhaegglund/homolocus"
-Source = "https://github.com/emilhaegglund/homolocus"
-Issues = "https://github.com/emilhaegglund/homolocus/issues"
-Changelog = "https://github.com/emilhaegglund/homolocus/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/FOI-Bioinformatics/homolocus"
+Source = "https://github.com/FOI-Bioinformatics/homolocus"
+Issues = "https://github.com/FOI-Bioinformatics/homolocus/issues"
+Changelog = "https://github.com/FOI-Bioinformatics/homolocus/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [

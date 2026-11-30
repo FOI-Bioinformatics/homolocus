@@ -61,4 +61,4 @@ The first release. Thresholds and score weights are unvalidated starting values;
 - **Command line:** `homolocus find`, with every setting as a flag, exit codes 0, 1 and 2, and a stdout summary.
 - **Requirements:** Python 3.10–3.13. Tested minimum versions are Biopython 1.80, pandas 2.0, Matplotlib 3.8 and Pyrodigal 3.0.
 
-[0.1.0]: https://github.com/emilhaegglund/homolocus/releases/tag/v0.1.0
+[0.1.0]: https://github.com/FOI-Bioinformatics/homolocus/releases/tag/v0.1.0
