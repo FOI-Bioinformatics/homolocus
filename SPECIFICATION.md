@@ -2,7 +2,7 @@
 
 - Status: Working specification (revision 2)
 - Package name: `homolocus`
-- Python: 3.10+
+- Python: 3.13+
 - Build backend: Hatchling
 - Primary use case: Identify and visualize a homologous genomic region in a bacterial genome using the proteins encoded by a reference region.
 
@@ -415,7 +415,7 @@ The model supports many-to-many relationships: one reference protein to many tar
 A CDS feature excluded during annotation parsing (3.1, 3.2).
 
 ```python
-class SkipReason(str, Enum):
+class SkipReason(StrEnum):
     PSEUDOGENE = "pseudogene"                # /pseudo or /pseudogene
     INTERNAL_STOP = "internal_stop"          # treated as a pseudogene
     COMPOUND_LOCATION = "compound_location"  # join(...), unsupported in v0.1
@@ -894,8 +894,8 @@ build-backend = "hatchling.build"
 name = "homolocus"
 version = "0.1.0"
 description = "Find homologous genomic regions in bacterial genomes from the proteins of a reference region, tolerant of gene loss, insertions, duplications and rearrangements."
-requires-python = ">=3.10"
-dependencies = ["biopython>=1.80", "pandas>=2.0", "matplotlib>=3.8", "pyrodigal>=3.0"]
+requires-python = ">=3.13"
+dependencies = ["biopython>=1.85", "pandas>=2.2.3", "matplotlib>=3.9.2", "pyrodigal>=3.6.2"]
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-cov", "hypothesis", "ruff", "mypy", "pandas-stubs"]
@@ -908,10 +908,10 @@ homolocus = "homolocus.cli:main"
 - Mandatory: Biopython, pandas, Matplotlib, Pyrodigal.
 - DIAMOND is an external executable checked at runtime.
 - Tests needing DIAMOND are marked `@pytest.mark.diamond` and skipped with a clear message when it is absent.
-- **[DECIDED]** Continuous integration (GitHub Actions, `.github/workflows/tests.yml`) runs `ruff check`, `ruff format --check`, `mypy src` and the full test suite on Python 3.10–3.13 for every pull request and push to `main`. It installs DIAMOND 2.2.9 from the official release, pinned by SHA-256. It sets `HOMOLOCUS_REQUIRE_DIAMOND=1`, which makes a missing DIAMOND a test failure instead of a skip.
+- **[DECIDED]** Continuous integration (GitHub Actions, `.github/workflows/tests.yml`) runs `ruff check`, `ruff format --check`, `mypy src` and the full test suite on Python 3.13 and 3.14 for every pull request and push to `main`. It installs DIAMOND 2.2.9 from the official release, pinned by SHA-256. It sets `HOMOLOCUS_REQUIRE_DIAMOND=1`, which makes a missing DIAMOND a test failure instead of a skip.
 - **[PROPOSED]** The full suite keeps at least 98 % branch coverage: `fail_under` in the coverage configuration, checked in every CI test job.
 - **[PROPOSED]** A scheduled workflow (`.github/workflows/prerelease.yml`) runs the full suite weekly, and on demand, on Python 3.13 against the newest pre-releases of the dependencies (`pip install --pre`), to catch upstream changes early. It does not block pull requests.
-- **[PROPOSED]** Runtime dependencies carry tested lower bounds and no upper bounds: Biopython 1.80, pandas 2.0, Matplotlib 3.8, Pyrodigal 3.0. A CI job (`minimum versions`) installs exactly these versions on Python 3.10, with NumPy below 2 because pandas 2.0 is built against NumPy 1, and runs the full suite. A floor that cannot be proven is raised, not guessed.
+- **[PROPOSED]** Runtime dependencies carry tested lower bounds and no upper bounds: Biopython 1.85, pandas 2.2.3, Matplotlib 3.9.2, Pyrodigal 3.6.2, the first releases with Python 3.13 wheels. A CI job (`minimum versions`) installs exactly these versions on Python 3.13 and runs the full suite. A floor that cannot be proven is raised, not guessed.
 - **[PROPOSED]** Releases: a CI job (`build`) builds the sdist and wheel on every pull request, checks them with `twine check --strict`, checks the wheel contents and installs the wheel into a clean environment to run `homolocus --help`. `.github/workflows/release.yml` builds again on a `v*` tag, refuses a tag that differs from the package version, and publishes to PyPI through Trusted Publishing from the `pypi` environment. Tagging and enabling the publisher are the maintainer's steps. `CHANGELOG.md` follows Keep a Changelog.
 - mypy runs in strict mode. Missing type information is ignored only for Biopython, which ships none. pandas is typed through `pandas-stubs`.
 - The quality-gate tools of section 17 ([crapper](https://github.com/unclebob/crapper), [dryer](https://github.com/unclebob/dryer), [mutator](https://github.com/unclebob/mutator)) are external, optional development tools checked out next to the repository. They are not Python dependencies of the package. Their output (`.metrics/`, `target/`) is not committed.
@@ -1066,6 +1066,7 @@ Cover biological edge cases, not only successful parsing. Use small synthetic ge
 37. A `benchmarks/` directory of real-data checks that report rather than assert, outside the test suite, 16, 17, 18.
 38. A per-command DIAMOND `timeout` (default 3600 s) that turns a stalled search into an error, with no automatic retry, 6.2, 13.
 39. DIAMOND `masking` setting, default `"none"`, after the LEE benchmark showed default masking hiding the repeats of an identical protein, 6.2, 13, 17.
+40. Python 3.13 or newer, tested on 3.13 and 3.14, with dependency floors raised to the first releases that ship Python 3.13 wheels, 15.
 
 **Still open:**
 
