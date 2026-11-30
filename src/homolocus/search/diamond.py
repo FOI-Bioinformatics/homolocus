@@ -40,7 +40,9 @@ logger = logging.getLogger(__name__)
 
 _COLUMN = {name: position for position, name in enumerate(OUTPUT_FIELDS)}
 
-MINIMUM_VERSION = (2, 0)
+MINIMUM_VERSION = (2, 2, 9)
+"""Oldest supported DIAMOND, the version CI tests against (spec 6.2)."""
+_MINIMUM = ".".join(map(str, MINIMUM_VERSION))
 
 _VERSION = re.compile(r"diamond version (\d+)\.(\d+)\.(\d+)")
 _SortKey = tuple[str, str, int, int]
@@ -169,19 +171,18 @@ def _alignment(fields: list[str], index: ProteinIndex) -> Alignment:
 
 
 def parse_version(text: str) -> str:
-    """Version string from ``diamond version`` output; 2.0 or newer is required."""
+    """Version string from ``diamond version`` output; 2.2.9 or newer is required."""
     match = _VERSION.search(text)
     if match is None:
         raise DiamondError(f"cannot read the DIAMOND version from {text.strip()!r}")
-    major, minor, _ = (int(part) for part in match.groups())
     version = ".".join(match.groups())
-    if (major, minor) < MINIMUM_VERSION:
-        raise DiamondError(f"DIAMOND 2.0 or newer is required; found {version}")
+    if tuple(int(part) for part in match.groups()) < MINIMUM_VERSION:
+        raise DiamondError(f"DIAMOND {_MINIMUM} or newer is required; found {version}")
     return version
 
 
 def diamond_version(executable: str = "diamond") -> str:
-    """Installed DIAMOND version. Raises if DIAMOND is missing or older than 2.0."""
+    """Installed DIAMOND version. Raises if DIAMOND is missing or older than 2.2.9."""
     return parse_version(_run([_resolve(executable), "version"]))
 
 
@@ -227,7 +228,8 @@ def _resolve(executable: str) -> str:
     path = shutil.which(executable)
     if path is None:
         raise DiamondNotFoundError(
-            f"DIAMOND executable {executable!r} not found on PATH; install DIAMOND 2.0 or newer"
+            f"DIAMOND executable {executable!r} not found on PATH;"
+            f" install DIAMOND {_MINIMUM} or newer"
         )
     return path
 

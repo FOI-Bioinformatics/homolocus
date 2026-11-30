@@ -48,7 +48,7 @@ def test_reading_a_genome_reports_its_contigs_and_genes(tmp_path, dna, caplog) -
 
 
 def test_diamond_command_lines_are_reported_at_debug(tmp_path, caplog) -> None:
-    executable = fake_diamond(tmp_path, 'echo "diamond version 2.1.0"\n')
+    executable = fake_diamond(tmp_path, 'echo "diamond version 2.2.9"\n')
     with caplog.at_level(logging.DEBUG, logger="homolocus"):
         diamond_version(executable)
     assert messages(caplog) == [f"running: {executable} version"]
