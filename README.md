@@ -16,7 +16,7 @@ It tolerates:
 
 ## Install
 
-homolocus needs Python 3.10 or later and the DIAMOND executable.
+homolocus needs Python 3.13 or later and the DIAMOND executable.
 
 1. Install DIAMOND 2.0 or later and put `diamond` on your `PATH`. With conda or mamba:
 
@@ -339,7 +339,7 @@ mypy src
 
 Tests that need DIAMOND are marked `diamond` and skipped with a message when it is missing. Set `HOMOLOCUS_REQUIRE_DIAMOND=1` to make them fail instead, as CI does.
 
-CI (`.github/workflows/tests.yml`) runs lint, types and the full suite on Python 3.10–3.13 with DIAMOND 2.2.9. The optional quality gates (CRAP score, duplication and mutation testing) are described in `CLAUDE.md` and section 17 of the specification.
+CI (`.github/workflows/tests.yml`) runs lint, types and the full suite on Python 3.13 and 3.14 with DIAMOND 2.2.9. The optional quality gates (CRAP score, duplication and mutation testing) are described in `CLAUDE.md` and section 17 of the specification.
 
 The design, every decision and its status, and a glossary are in [SPECIFICATION.md](SPECIFICATION.md).
 

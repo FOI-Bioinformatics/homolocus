@@ -1,12 +1,12 @@
 """CDS features excluded during annotation parsing (spec 3.2, 5.10)."""
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 from homolocus.coordinates import to_one_based
 
 
-class SkipReason(str, Enum):
+class SkipReason(StrEnum):
     """Why a CDS feature was excluded."""
 
     PSEUDOGENE = "pseudogene"

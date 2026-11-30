@@ -7,7 +7,6 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import TypeVar
 
 from homolocus.config import DiamondSearch, FamilyGrouping, RegionDetection, ScoringWeights
 from homolocus.coordinates import to_one_based
@@ -138,10 +137,7 @@ class _Shared:
     raw_self: str
 
 
-T = TypeVar("T")
-
-
-def _recorded(action: Callable[[], T]) -> tuple[T, tuple[str, ...]]:
+def _recorded[T](action: Callable[[], T]) -> tuple[T, tuple[str, ...]]:
     """Run ``action``, keep the warnings it raises as text, and re-issue them."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -152,5 +148,5 @@ def _recorded(action: Callable[[], T]) -> tuple[T, tuple[str, ...]]:
 
 
 def _read_unchanged(path: Path) -> str:
-    """DIAMOND's output as text, without newline translation (works on Python 3.10+)."""
+    """DIAMOND's output as text, without newline translation."""
     return path.read_bytes().decode("utf-8")
