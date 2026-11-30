@@ -453,6 +453,7 @@ search = DiamondSearch(
     hsp_evalue=1e-3,            # per-HSP cutoff passed to DIAMOND
     threads=None,               # DIAMOND threads; None = DIAMOND's default
     timeout=3600,               # seconds each DIAMOND command may run; None = no limit
+    masking="none",             # DIAMOND masking of repeats and low-complexity regions: "none" or "tantan"
 )
 ```
 
@@ -460,6 +461,7 @@ search = DiamondSearch(
 - **[DECIDED]** `threads` sets the number of threads for both `diamond makedb` and `diamond blastp`. `None` passes no flag, leaving DIAMOND's default.
 - **[PROPOSED]** DIAMOND 2.0 or newer is required. The installed version is checked at runtime and recorded in the run metadata.
 - **[PROPOSED]** `timeout` limits how long each `diamond makedb` and `diamond blastp` command may run, in seconds (default 3600). A command that runs over is stopped, and the run fails with a DIAMOND error (exit 1) that names the command and the limit and says DIAMOND may have stalled. `None` sets no limit; a set value must be positive. DIAMOND has been seen to stall at 0 % CPU without exiting; the limit turns that into an error. A stopped search is not retried automatically.
+- **[PROPOSED]** `masking` sets DIAMOND's `--masking` for blastp (`"none"` → 0, `"tantan"` → 1), always passed explicitly. Default `"none"`. With tantan, an identical repeat-rich protein (LEE espF) aligned over 47 % of its length and was reported as missing (`benchmarks/results/lee.md`). The protection against chance hits that masking gives matters less in a search against one genome.
 
 - `min_query_coverage` and `min_subject_coverage` are removed from the search configuration.
 - **Do not use DIAMOND's own `--query-cover`, `--subject-cover` or `--id` filters.** They act per HSP and would contradict the aggregation rule. Filter in Python after aggregation.
@@ -1063,6 +1065,7 @@ Cover biological edge cases, not only successful parsing. Use small synthetic ge
 36. A 98 % branch-coverage floor and a weekly pre-release CI job, 15.
 37. A `benchmarks/` directory of real-data checks that report rather than assert, outside the test suite, 16, 17, 18.
 38. A per-command DIAMOND `timeout` (default 3600 s) that turns a stalled search into an error, with no automatic retry, 6.2, 13.
+39. DIAMOND `masking` setting, default `"none"`, after the LEE benchmark showed default masking hiding the repeats of an identical protein, 6.2, 13, 17.
 
 **Still open:**
 

@@ -86,9 +86,16 @@ def test_typed_flags_reach_their_settings() -> None:
         "0.5",
         "--timeout",
         "120",
+        "--masking",
+        "tantan",
     )
     assert chosen.search == DiamondSearch(
-        min_identity=40.0, sensitivity="fast", threads=2, max_target_seqs=0, timeout=120
+        min_identity=40.0,
+        sensitivity="fast",
+        threads=2,
+        max_target_seqs=0,
+        timeout=120,
+        masking="tantan",
     )
     assert chosen.detection == RegionDetection(padding_bp=500, min_reference_coverage=0.6)
     assert chosen.family_grouping == FamilyGrouping(family_min_coverage=0.7)
@@ -104,6 +111,7 @@ def test_family_grouping_can_be_disabled_or_retuned() -> None:
     "options",
     [
         ["--sensitivity", "bogus"],
+        ["--masking", "seg"],
         ["--min-identity", "high"],
         ["--padding-bp", "1.5"],
         ["--no-family-grouping", "--family-min-identity", "95"],

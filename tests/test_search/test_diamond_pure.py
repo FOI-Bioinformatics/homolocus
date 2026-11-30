@@ -86,6 +86,8 @@ def test_blastp_command_passes_every_setting_explicitly() -> None:
         "100",
         "--max-hsps",
         "0",
+        "--masking",
+        "0",
         "--sensitive",
         "--quiet",
     ]
@@ -107,6 +109,12 @@ def test_default_sensitivity_adds_no_flag() -> None:
         "d", Path("q"), Path("d"), Path("o"), DiamondSearch(sensitivity="default")
     )
     assert not [arg for arg in command if arg.endswith("sensitive") or arg == "--fast"]
+
+
+@pytest.mark.parametrize(("masking", "flag"), [("none", "0"), ("tantan", "1")])
+def test_masking_is_always_passed_explicitly(masking, flag) -> None:
+    command = blastp_command("d", Path("q"), Path("d"), Path("o"), DiamondSearch(masking=masking))
+    assert command[command.index("--masking") + 1] == flag
 
 
 @pytest.mark.parametrize("sensitivity", ["fast", "mid-sensitive", "ultra-sensitive"])

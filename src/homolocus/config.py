@@ -14,6 +14,9 @@ Sensitivity = Literal[
 ]
 SENSITIVITIES: tuple[Sensitivity, ...] = get_args(Sensitivity)
 
+Masking = Literal["none", "tantan"]
+MASKINGS: tuple[Masking, ...] = get_args(Masking)
+
 
 @dataclass(frozen=True)
 class DiamondSearch:
@@ -24,7 +27,9 @@ class DiamondSearch:
     cutoff passed to DIAMOND. ``max_target_seqs`` 0 means unlimited and
     ``max_hsps`` 0 reports all HSPs per pair. ``threads`` None leaves DIAMOND's
     default. ``timeout`` is how many seconds each DIAMOND command may run before
-    it is stopped; None sets no limit.
+    it is stopped; None sets no limit. ``masking`` is DIAMOND's masking of
+    repeats and low-complexity regions; the default "none" lets an identical
+    repeat-rich protein align over its whole length.
     """
 
     evalue: float = 1e-5
@@ -35,6 +40,7 @@ class DiamondSearch:
     hsp_evalue: float = 1e-3
     threads: int | None = None
     timeout: float | None = 3600.0
+    masking: Masking = "none"
 
     def __post_init__(self) -> None:
         if self.evalue < 0:
@@ -47,6 +53,8 @@ class DiamondSearch:
             raise ValueError(
                 f"unknown sensitivity {self.sensitivity!r}; expected one of {SENSITIVITIES}"
             )
+        if self.masking not in MASKINGS:
+            raise ValueError(f"unknown masking {self.masking!r}; expected one of {MASKINGS}")
         self._check_counts()
 
     def _check_counts(self) -> None:

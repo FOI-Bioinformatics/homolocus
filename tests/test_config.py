@@ -17,6 +17,7 @@ def test_defaults_match_the_specification() -> None:
     assert config.max_hsps == 0
     assert config.threads is None
     assert config.timeout == 3600
+    assert config.masking == "none"
 
 
 @pytest.mark.parametrize(
@@ -33,6 +34,7 @@ def test_defaults_match_the_specification() -> None:
         {"timeout": 0.5},
         {"sensitivity": "default"},
         {"sensitivity": "ultra-sensitive"},
+        {"masking": "tantan"},
     ],
 )
 def test_boundary_values_are_allowed(overrides: dict[str, Any]) -> None:
@@ -53,6 +55,7 @@ def test_boundary_values_are_allowed(overrides: dict[str, Any]) -> None:
         ({"threads": 0}, "threads"),
         ({"timeout": 0}, "timeout 0 must be positive"),
         ({"timeout": -5}, "timeout -5 must be positive"),
+        ({"masking": "seg"}, "masking"),
     ],
 )
 def test_invalid_settings_are_rejected(overrides: dict[str, Any], message: str) -> None:
