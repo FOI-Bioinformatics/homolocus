@@ -6,7 +6,7 @@ All notable changes to homolocus are recorded here. The format follows [Keep a C
 
 ### Added
 
-- Families are named from the reference GenBank annotation: their genes' `/gene` qualifiers, else `/product`. Names appear in plot labels and legends (`F001 sitA`), in the missing-families note, in a new `family_name` column of the candidate TSVs, and on `GeneFamily.name` and `FamilyEvidence.family_name`.
+- Families are named from the reference GenBank annotation: their genes' `/gene` qualifiers, else `/product`. Names appear in plot labels and legends (`F001 sitA`), in `analysis.json` `families`, in a new `family_name` column of the candidate TSVs, and on `GeneFamily.name` and `FamilyEvidence.family_name`.
 - Several target genomes in one run:
   - `--genome` takes one or more files, and `RegionFinder.find_all()` returns `GenomeSetResults`;
   - families and the self-search are computed once, and each genome's results equal a run on it alone;
@@ -15,12 +15,27 @@ All notable changes to homolocus are recorded here. The format follows [Keep a C
 - `summary.tsv` gains `missing_families`, listing each candidate's missing family IDs.
 - Plots fade each matched gene by the identity of its match: full opacity at 100 %, half at `--min-identity`. An identity key is in the legend.
 - `--names FILE` gives genomes presentation names and an order (file name, tab, name), used in the terminal summary, the combined summary, the plots and `analysis.json`. `Genome.display_name` and `Genome.label` carry it in the API, and output folders keep file names.
+- `--timeout` (`DiamondSearch.timeout`): each DIAMOND command is stopped after 3600 s by default, and the run fails with an error naming the command, instead of waiting forever on a stalled search.
+- README sections "Reading the results" (what the score does and does not say, how to read the components and flags) and "Troubleshooting" (each input error with its cause and fix), and DIAMOND installation through conda.
+- Overview plots scale to many genomes: `regions.png` draws the best three candidates per genome (`--plot-candidates`, 0 for all) and notes how many more are in `summary.tsv`; overviews longer than 30 lines (`--plot-lines-per-page`) continue in `regions_002.png`, …. `--no-plots` skips plotting. In the API, `PlotOptions`, `write(output_dir, plots=...)` and `plot_pages()`; `analysis.json` records the plot options.
+- Progress messages: `find` reports on stderr the reference and its families, each genome read and searched with its candidate count, and where results are written. `-q/--quiet` hides them and `-v/--verbose` adds each DIAMOND command. In Python they go to the `homolocus` logger, which prints nothing unless logging is configured.
+- `homolocus --version` prints the homolocus and DIAMOND versions.
+- Reference and target files may be gzip-compressed (`.fna.gz`, `.gbff.gz`), detected from the content. Genome names drop the `.gz` (`strain.fna.gz` is `strain`), and a damaged gzip file is an input error naming the file.
 
 ### Changed
 
+- homolocus now needs Python 3.13 or newer and is tested on 3.13 and 3.14. The dependency floors rise to the first releases with Python 3.13 wheels: Biopython 1.85, pandas 2.2.3, Matplotlib 3.9.2, Pyrodigal 3.6.2. `SkipReason` is now a `StrEnum`; its values and comparisons are unchanged.
 - Plots label gene arrows by `/gene` name, else family ID, on two alternating rows. The legend wraps to fit the figure, and missing families are no longer noted on plot lines.
 - Products such as "hypothetical protein" no longer name a family.
 - Genomes read from files are named after the file (`Genome.name`), so `analysis.json` now records `target.name` instead of `null`.
+- Settings that no candidate could meet now fail before any genome is searched: `min_matches` above the number of reference families, and a reference region without searchable protein-coding genes, which has its own message.
+- Clearer errors: a GenBank file saved without its sequence names the file and record and says how to fix it; duplicate gene IDs are listed; duplicate genome names say they come from the file names.
+- `GenomeSetResults[key]` looks up genome names before display names, so a display name can no longer hide another genome.
+- `analysis.json` `warnings` now include the GenBank parse warnings of the reference and the target (prefixed `reference: ` and `target: `), before the warnings of the run. `Genome.parse_warnings` and `ReferenceRegion.parse_warnings` keep them in the API.
+- Printing a genome, contig, reference or results shows a one-line summary instead of every sequence and the raw DIAMOND output, so they stay readable in notebooks. Genes are printed without their sequences and qualifiers. Equality is unchanged.
+- DIAMOND's masking of repeats and low-complexity regions is now off by default (`--masking`, `DiamondSearch.masking`; `tantan` turns it back on). With it on, an identical copy of the repeat-rich LEE protein espF aligned over 47 % of its length and its family was reported missing.
+- homolocus now needs DIAMOND 2.2.9 or newer, the version CI tests, instead of 2.0. The local test suite stalled repeatedly with DIAMOND 2.1.19.
+- An interrupted `homolocus find` (Ctrl-C) prints `homolocus: interrupted` and exits with 130 instead of a traceback.
 
 ## [0.1.0] - Unreleased
 
@@ -46,4 +61,4 @@ The first release. Thresholds and score weights are unvalidated starting values;
 - **Command line:** `homolocus find`, with every setting as a flag, exit codes 0, 1 and 2, and a stdout summary.
 - **Requirements:** Python 3.10–3.13. Tested minimum versions are Biopython 1.80, pandas 2.0, Matplotlib 3.8 and Pyrodigal 3.0.
 
-[0.1.0]: https://github.com/emilhaegglund/homolocus/releases/tag/v0.1.0
+[0.1.0]: https://github.com/FOI-Bioinformatics/homolocus/releases/tag/v0.1.0

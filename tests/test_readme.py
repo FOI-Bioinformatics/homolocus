@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from genome_files import fasta, genbank
-from homolocus import DiamondSearch, FamilyGrouping, RegionDetection, ScoringWeights
+from homolocus import DiamondSearch, FamilyGrouping, PlotOptions, RegionDetection, ScoringWeights
 from homolocus.cli import build_parser
 from sample_world import results as sample_results
 
@@ -21,6 +21,7 @@ CONFIGS = (
     (FamilyGrouping, ""),
     (RegionDetection, ""),
     (ScoringWeights, "weight-"),
+    (PlotOptions, "plot-"),
 )
 TABLE_ROW = re.compile(r"^\| `(--[a-z-]+)` \| `([^`]*)` \|", re.MULTILINE)
 
@@ -30,10 +31,11 @@ def code_blocks(language: str) -> list[str]:
 
 
 def find_options() -> set[str]:
-    """Every option ``homolocus find --help`` lists."""
+    """Every option ``homolocus --help`` and ``homolocus find --help`` list."""
     help_text = io.StringIO()
-    with contextlib.redirect_stdout(help_text), contextlib.suppress(SystemExit):
-        build_parser().parse_args(["find", "--help"])
+    for argv in (["--help"], ["find", "--help"]):
+        with contextlib.redirect_stdout(help_text), contextlib.suppress(SystemExit):
+            build_parser().parse_args(argv)
     return set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", help_text.getvalue()))
 
 

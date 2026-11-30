@@ -1,6 +1,8 @@
 """GenBank parsing into a Genome (spec 2.2, 3.1, 3.2)."""
 
+import gzip
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -13,7 +15,7 @@ from Bio.SeqFeature import (
 )
 from Bio.SeqRecord import SeqRecord
 
-from homolocus import Genome, SkippedFeature, SkipReason
+from homolocus import Genome, ReferenceRegion, SkippedFeature, SkipReason
 from homolocus.annotation.genbank import (
     AnnotationWarning,
     parse_record,
@@ -271,3 +273,64 @@ def test_record_without_sequence_is_rejected() -> None:
     record = SeqRecord(None, id="c1", name="c1", description="no sequence")
     with pytest.raises(ValueError, match="no sequence"):
         record_contig(record, [])
+
+
+# A GenBank file saved without its sequence (for example NCBI's summary "GenBank" format)
+NO_SEQUENCE = """LOCUS       c1                       120 bp    DNA     linear   BCT 01-JAN-2000
+DEFINITION  record without sequence.
+ACCESSION   c1
+VERSION     c1
+FEATURES             Location/Qualifiers
+     CDS             1..12
+                     /translation="MKP"
+CONTIG      join(X00001.1:1..120)
+//
+"""
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        read_genbank,
+        lambda path: Genome.from_file(path, annotation="pyrodigal"),
+        ReferenceRegion.from_genbank,
+    ],
+)
+def test_genbank_without_its_sequence_is_rejected_naming_file_and_record(tmp_path, read) -> None:
+    path = tmp_path / "summary.gbk"
+    path.write_text(NO_SEQUENCE, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"summary\.gbk: record 'c1' has no sequence; save"):
+        read(path)
+
+
+def test_a_gzip_reference_gives_the_same_region_as_the_plain_file(
+    write_genbank, make_record
+) -> None:
+    cds = SeqFeature(FeatureLocation(0, 12, strand=1), type="CDS", qualifiers={})
+    plain = write_genbank([make_record("c1", "ATGAAACCCTAA" * 3, [cds])])
+    compressed = plain.with_name("input.gbk.gz")
+    compressed.write_bytes(gzip.compress(plain.read_bytes()))
+    region = ReferenceRegion.from_genbank(compressed, contig="c1", start=1, end=36)
+    assert region.source_genome == str(compressed)
+    expected = ReferenceRegion.from_genbank(plain, contig="c1", start=1, end=36)
+    assert replace(region, source_genome=str(plain)) == expected
+    assert len(region.genes) == 1
+
+
+def test_parse_warnings_are_kept_on_the_genome_and_the_reference(
+    write_genbank, make_record
+) -> None:
+    clean = make_record("c2", SEQUENCE, [cds(0, 12)])
+    path = write_genbank([make_record("c1", SEQUENCE, [cds(0, 12, pseudo="")]), clean])
+    with pytest.warns(AnnotationWarning, match="contig c1: pseudogene: 1"):
+        genome = read_genbank(path)
+    assert genome.parse_warnings == ("contig c1: pseudogene: 1",)
+    with pytest.warns(AnnotationWarning, match="contig c1: pseudogene: 1"):
+        reference = ReferenceRegion.from_genbank(path, contig="c1")
+    assert reference.parse_warnings == ("contig c1: pseudogene: 1",)
+    assert ReferenceRegion.from_genbank(path, contig="c2").parse_warnings == ()
+
+
+def test_predicted_genomes_have_no_parse_warnings(write_genbank, make_record) -> None:
+    path = write_genbank([make_record("c1", SEQUENCE, [cds(0, 12, pseudo="")])])
+    assert Genome.from_file(path, annotation="pyrodigal").parse_warnings == ()

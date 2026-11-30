@@ -2,7 +2,7 @@
 
 - Status: Working specification (revision 2)
 - Package name: `homolocus`
-- Python: 3.10+
+- Python: 3.13+
 - Build backend: Hatchling
 - Primary use case: Identify and visualize a homologous genomic region in a bacterial genome using the proteins encoded by a reference region.
 
@@ -109,6 +109,7 @@ Rules:
 - CDS with compound locations are skipped with a warning and listed in the run metadata.
 - The reference sequence and gene coordinates retain the original contig orientation. The package does not reverse-complement or reorient the reference region.
 - Reference genes with `protein_sequence=None` stay in the model but cannot be searched. They are excluded from the reference-coverage denominator and reported separately (8.1).
+- **[PROPOSED]** The reference file may be gzip-compressed, as for target genomes (2.2).
 
 ### 2.2 Target genome input
 
@@ -130,12 +131,13 @@ genome = Genome.from_file("target.fna", annotation="auto")
 
 - GenBank input with at least one CDS feature: use the supplied annotation. Do not run Pyrodigal.
 - GenBank input with no CDS features, and all FASTA input: run Pyrodigal.
-- Pyrodigal mode: contigs shorter than 20 kb use meta mode. Training details for longer contigs (single genome training on the whole assembly vs. per contig) are **[PROPOSED]**: train once on the whole assembly when it totals at least 20 kb. Translation table 11.
+- Pyrodigal mode: contigs shorter than 20 kb use meta mode. Training details for longer contigs (single genome training on the whole assembly vs. per contig) are **[PROPOSED]**: when at least one contig is 20 kb or longer, train once on all contigs of the assembly. Translation table 11.
 - Partial genes at contig edges (Pyrodigal partial flags, or `<`/`>` in GenBank locations) are kept and flagged (`Gene.partial`).
 
 Input details:
 
 - **[DECIDED]** The file format is detected from the content, not the extension: a first non-empty line starting with `LOCUS` is GenBank, one starting with `>` is FASTA, anything else is an error.
+- **[PROPOSED]** Any input file may be gzip-compressed. Compression is detected from the content (the gzip magic bytes `1f 8b`), not the extension. The file is decompressed while it is read, and format detection then applies to the decompressed text. Other compression formats are not supported.
 - **[DECIDED]** `annotation` accepts `"auto"` (above) and `"pyrodigal"`, which always predicts genes and ignores any supplied CDS annotation.
 - **[PROPOSED]** Meta mode uses only Pyrodigal's translation-table-11 models, so table 11 holds in meta mode too.
 - **[PROPOSED]** Training happens only when at least one contig is 20 kb or longer; it then uses all contigs of the assembly. Contigs under 20 kb use meta mode either way.
@@ -229,6 +231,8 @@ The region detection algorithm must find the reference region even if its orient
 
 Exact field names and validation can be refined during implementation.
 
+- **[PROPOSED]** Printing a model never prints sequences or raw search output. `Gene` and `ReferenceRegion` leave `nucleotide_sequence`, `protein_sequence`, `qualifiers` and `sequence` out of their repr. Collections print a one-line summary: `Contig` its ID, length and number of genes; `Genome` its name, label, contigs and genes; `ReferenceRegion` its contig, 1-based span and genes; `RegionResults` the genome label, families, candidates and best score; `GenomeSetResults` the genomes and total candidates. Equality is unchanged.
+
 ### 5.1 Gene
 
 ```python
@@ -278,12 +282,14 @@ class Genome:
     name: str | None = None
     source: str | None = None
     skipped_features: tuple[SkippedFeature, ...] = ()
+    parse_warnings: tuple[str, ...] = ()   # GenBank parse warnings, one per contig (3.2)
 ```
 
 Preserve all contigs. Provide convenient access to genes across contigs. No assembly QC statistics.
 
-- **[PROPOSED]** `Genome.from_file` sets `name` to the file name without its extension. Within one run, genome names must be unique and usable as a directory name (not empty, no `/`, not starting with `.`).
+- **[PROPOSED]** `Genome.from_file` sets `name` to the file name without its extension. For a compressed file, a trailing `.gz` (any case) is removed first, so `strain.fna.gz` gives `strain`. Within one run, genome names must be unique and usable as a directory name (not empty, no `/`, not starting with `.`).
 - **[PROPOSED]** `Genome.display_name` is an optional presentation name (never empty). `Genome.label` is the display name when set, else `name`. Labels are what plots, the combined summary, stdout and `analysis.json` show; `name` stays the key for output folders and lookups. Display names, when given, must be unique within a run.
+- **[PROPOSED]** `parse_warnings` keeps the text of each per-contig GenBank parse warning (3.2) on the `Genome` or `ReferenceRegion` it was raised for, so it reaches `analysis.json` (14). Genomes annotated by Pyrodigal have none.
 
 ### 5.4 ReferenceRegion
 
@@ -298,6 +304,7 @@ class ReferenceRegion:
     name: str | None = None
     source_genome: str | None = None
     skipped_features: tuple[SkippedFeature, ...] = ()  # those inside the region
+    parse_warnings: tuple[str, ...] = ()   # GenBank parse warnings, one per contig (3.2)
 ```
 
 Preserve original contig coordinates and orientation. Gene coordinates are not rebased. Include only fully contained CDS. Support both input modes.
@@ -408,7 +415,7 @@ The model supports many-to-many relationships: one reference protein to many tar
 A CDS feature excluded during annotation parsing (3.1, 3.2).
 
 ```python
-class SkipReason(str, Enum):
+class SkipReason(StrEnum):
     PSEUDOGENE = "pseudogene"                # /pseudo or /pseudogene
     INTERNAL_STOP = "internal_stop"          # treated as a pseudogene
     COMPOUND_LOCATION = "compound_location"  # join(...), unsupported in v0.1
@@ -445,12 +452,16 @@ search = DiamondSearch(
     max_hsps=0,                 # explicit; 0 = report all HSPs per pair
     hsp_evalue=1e-3,            # per-HSP cutoff passed to DIAMOND
     threads=None,               # DIAMOND threads; None = DIAMOND's default
+    timeout=3600,               # seconds each DIAMOND command may run; None = no limit
+    masking="none",             # DIAMOND masking of repeats and low-complexity regions: "none" or "tantan"
 )
 ```
 
 - **[DECIDED]** `evalue` is the pair-level threshold applied to a pair's best HSP (5.7). DIAMOND's own `--evalue` receives the looser per-HSP cutoff `hsp_evalue` (default 1e-3, never stricter than `evalue`), so weak secondary HSPs of real matches survive and count toward coverage.
 - **[DECIDED]** `threads` sets the number of threads for both `diamond makedb` and `diamond blastp`. `None` passes no flag, leaving DIAMOND's default.
-- **[PROPOSED]** DIAMOND 2.0 or newer is required. The installed version is checked at runtime and recorded in the run metadata.
+- **[PROPOSED]** DIAMOND 2.2.9 or newer is required, the version CI tests against. The installed version is checked at runtime and recorded in the run metadata. With DIAMOND 2.1.19, the local test suite stalled at 0 % CPU six times. No stall has been seen with 2.2.9 in CI.
+- **[PROPOSED]** `timeout` limits how long each `diamond makedb` and `diamond blastp` command may run, in seconds (default 3600). A command that runs over is stopped, and the run fails with a DIAMOND error (exit 1) that names the command and the limit and says DIAMOND may have stalled. `None` sets no limit; a set value must be positive. DIAMOND has been seen to stall at 0 % CPU without exiting; the limit turns that into an error. A stopped search is not retried automatically.
+- **[PROPOSED]** `masking` sets DIAMOND's `--masking` for blastp (`"none"` → 0, `"tantan"` → 1), always passed explicitly. Default `"none"`. With tantan, an identical repeat-rich protein (LEE espF) aligned over 47 % of its length and was reported as missing (`benchmarks/results/lee.md`). The protection against chance hits that masking gives matters less in a search against one genome.
 
 - `min_query_coverage` and `min_subject_coverage` are removed from the search configuration.
 - **Do not use DIAMOND's own `--query-cover`, `--subject-cover` or `--id` filters.** They act per HSP and would contradict the aggregation rule. Filter in Python after aggregation.
@@ -753,6 +764,8 @@ Matplotlib only in v0.1.
 - **[PROPOSED]** With several target genomes, a combined overview shows the reference line, then every candidate of every genome: genomes in input order, candidates in rank order within each. Each candidate title starts with its genome name (`a · #1 candidate_001 · …`). Genomes without candidates are listed in a note on the reference line (`no candidates: c`). Family colours, labels and the legend are shared, since every genome uses the same reference.
 - **[PROPOSED]** Titles and the no-candidates note of the combined overview use genome labels, and its lines follow the genome order (12), so a `--names` file sets it.
 - **[PROPOSED]** Every line has its own 1-based x-axis over its interval: the reference region, or a candidate's display interval (10).
+- **[PROPOSED]** The overview draws at most `PlotOptions.candidates` lines per genome (default 3; 0 draws all), the best-ranked ones. The reference line's note says what was left out: `2 more candidates in summary.tsv` for one genome, `more candidates in summary.tsv: a +2, b +1` in the combined overview. Tables and candidate plots always cover every candidate.
+- **[PROPOSED]** An overview longer than `PlotOptions.lines_per_page` lines (default 30, at least 2) is split into pages. Each page starts with the reference line and carries the shared legend; with more than one page, the reference note ends with `page i/n`.
 
 ### 11.2 Individual candidate plot
 
@@ -769,6 +782,8 @@ Plotting consumes `Cluster` and result models. It never reruns searches or detec
 
 - `results.plot()` returns the overview and `results.plot_candidate(rank)` a candidate plot, each as a `matplotlib.figure.Figure` that is not shown.
 - `results.write()` adds `plots/regions.png` and `plots/candidate_NNN.png` (PNG, 150 dpi, no Software metadata, so files stay byte-identical). Stale `candidate_*.png` files are removed like the candidate TSVs. With no candidates, `regions.png` shows the reference line and the note "no candidates".
+- **[PROPOSED]** `PlotOptions(candidates: int = 3, lines_per_page: int = 30)`, a frozen dataclass in `config.py`, is validated at construction. `write(output_dir, plots=PlotOptions())` takes it, and `plots=None` writes no plots. Page 1 is `plots/regions.png`, later pages `plots/regions_002.png`, `plots/regions_003.png`, …; stale `regions_*.png` are removed like stale candidate files. `plot()` returns page 1 and `plot_pages()` every page, for `RegionResults` and `GenomeSetResults`.
+- **[PROPOSED]** With `plots=None`, plot files an earlier run wrote (`regions.png`, `regions_*.png`, `candidate_*.png`) are removed, so the directory matches the run (14), and no `plots/` directory is created.
 
 ────────
 
@@ -795,7 +810,7 @@ The API exposes intermediate models (alignments, matches, families, candidates, 
 
 - **[DECIDED]** `results.to_dataframe()` has one row per candidate (the `summary.tsv` columns); `results.genes_dataframe()` has the gene-level rows (the candidate TSV columns plus `candidate_id`).
 - **[PROPOSED]** `finder.find_all(genomes)` returns `GenomeSetResults`: the `RegionResults` of each genome in input order, iterable and indexable by genome name. Its `to_dataframe()` holds every candidate of every genome with a leading `genome` column, `plot()` returns the combined overview (11), and `write(output_dir)` writes the multi-genome layout (14). Like `find`, it has no file side effects.
-- **[PROPOSED]** `read_genome_names(path)` reads a mapping file (13) into file name → presentation name, in file order. `apply_genome_names(genomes, names)` orders genomes by it, listed genomes first in file order and the others after in input order, sets their `display_name`, and warns about each line that matches no genome. A genome matches a line by its source file name, ignoring the path. `GenomeSetResults` keeps input order, so a run follows the mapping.
+- **[PROPOSED]** `read_genome_names(path)` reads a mapping file (13) into file name → presentation name, in file order. `apply_genome_names(genomes, names)` orders genomes by it, listed genomes first in file order and the others after in input order, sets their `display_name`, and warns about each line that matches no genome. A genome matches a line by its source file name, ignoring the path; a compressed genome is listed as named on disk (`strain.fna.gz`). `GenomeSetResults` keeps input order, so a run follows the mapping.
 - **[DECIDED]** `finder.find(genome)` has no file side effects: DIAMOND runs in a temporary directory and the raw tables and token mapping are kept in the results. `results.write(output_dir)` writes every output file of section 14, the raw DIAMOND tables byte for byte.
 - **[PROPOSED]** `RegionFinder(reference, search=DiamondSearch(), family_grouping=FamilyGrouping(), detection=RegionDetection(), scoring=ScoringWeights())`. `results.best_candidate` is `None` when nothing passes.
 
@@ -820,8 +835,12 @@ homolocus find --reference ecoli_pai.gbk --genome target.gbk --output results/
 - **[PROPOSED]** Options are generated from the configuration dataclasses: one flag per field of `DiamondSearch`, `FamilyGrouping` and `RegionDetection`, named after the field (`min_identity` → `--min-identity`), and one per `ScoringWeights` field prefixed `--weight-` (`--weight-order`). `--no-family-grouping` disables grouping (`family_min_identity=None`) and `--annotation {auto,pyrodigal}` selects target annotation. Unset flags keep the dataclass defaults, which `--help` shows. `--start` and `--end` are given together or not at all.
 - **[PROPOSED]** `--genome` takes one or more paths (`--genome a.fna b.fna`, or repeated). All genomes are read before any search, so an unreadable one exits with 1 and no output. With several genomes each stdout candidate line starts with its genome name, and a genome without candidates prints `<genome>: no candidates`.
 - **[PROPOSED]** `--names FILE` gives genomes presentation names and an order. The file has one genome per line: the genome's file name (path ignored), a tab, and its presentation name; blank lines and lines starting with `#` are ignored and there is no header. Genomes follow the file's order, unlisted ones after it in command-line order. A line that matches no `--genome` file is a warning. A malformed line, or a file name or presentation name listed twice, is an input error (exit 1). Stdout lines use labels.
-- **[PROPOSED]** Exit codes: 0 on success; 2 for a usage error or an invalid setting; 1 when input cannot be read or is invalid, or DIAMOND is missing or fails. Errors are one line on stderr without a traceback.
+- **[PROPOSED]** Exit codes: 0 on success; 2 for a usage error or an invalid setting; 1 when input cannot be read or is invalid, or DIAMOND is missing or fails; 130 when the run is interrupted (Ctrl-C), after printing `homolocus: interrupted`. Errors are one line on stderr without a traceback.
 - **[PROPOSED]** After writing, `find` prints one line per candidate to stdout (rank, candidate ID, `contig:start-end` 1-based, score, reference coverage, flags), or `no candidates`, then the output directory. Warnings still go to stderr through the `warnings` module.
+- **[PROPOSED]** The package reports progress through the `logging` logger `homolocus` and never adds handlers itself, so API users see it only when they configure logging (`logging.basicConfig(level=logging.INFO)`). `INFO` reports the reference (its genes, and its families after the self-search), each genome read, `searching genome i/n: <label>` followed by `<label>: k candidates`, and the output directory written. `DEBUG` adds each DIAMOND command line.
+- **[PROPOSED]** `find` prints progress to stderr as `homolocus: <message>`, at `INFO` by default. `-q/--quiet` shows only warnings and errors; `-v/--verbose` adds `DEBUG`. Warnings still go through the `warnings` module, and stdout is unchanged.
+- **[PROPOSED]** `homolocus --version` prints `homolocus <version> (DIAMOND <version>)`, or `(DIAMOND not found)` when no `diamond` is on `PATH`, and exits 0.
+- **[PROPOSED]** A `plots` option group is generated from `PlotOptions`, prefixed `--plot-` (`--plot-candidates`, `--plot-lines-per-page`). `--no-plots` writes tables and `analysis.json` only.
 
 ────────
 
@@ -856,8 +875,8 @@ results/
   - The candidate TSV has one row per gene and GeneMatch (genes in genomic order, then reference gene ID), and one row with empty match columns for a gene without matches.
   - Flag tokens are joined with `;` and empty when none: `split`, `fusion`, `partial`, `edge` in the summary; `partial`, `split_fragment`, `fused` on gene rows.
   - Floats are written with 6 significant digits.
-  - `analysis.json` is sorted, indented JSON with `homolocus_version`, `tool_versions` (DIAMOND, Pyrodigal, Biopython), `parameters`, `reference`, `target`, `families`, `reference_genes_without_protein`, `skipped_features`, `untranslatable_genes` (coordinates 1-based) and `warnings`.
-  - Managed files are `summary.tsv`, `candidates/candidate_*.tsv`, `plots/regions.png`, `plots/candidate_*.png`, `alignments/*` and `analysis.json`. Rewriting removes stale `candidate_*.tsv` and `candidate_*.png` files from an earlier run and leaves other files alone.
+  - `analysis.json` is sorted, indented JSON with `homolocus_version`, `tool_versions` (DIAMOND, Pyrodigal, Biopython), `parameters` (including `plots`: the `PlotOptions` values, or `null` without plots), `reference`, `target`, `families` (each with `id`, `name` and `gene_ids`), `reference_genes_without_protein`, `skipped_features`, `untranslatable_genes` (coordinates 1-based) and `warnings`. `warnings` lists the reference's parse warnings prefixed `reference: `, then the target's prefixed `target: `, then the warnings raised during the run, each group in the order raised.
+  - Managed files are `summary.tsv`, `candidates/candidate_*.tsv`, `plots/regions.png`, `plots/regions_*.png`, `plots/candidate_*.png`, `alignments/*` and `analysis.json`. Rewriting removes stale `candidate_*.tsv` and `candidate_*.png` files from an earlier run and leaves other files alone.
 - **[PROPOSED]** With several target genomes, `results/<genome>/` holds the layout above for each genome, `results/summary.tsv` lists every candidate of every genome with a leading `genome` column (genomes in input order, then rank), and `results/plots/regions.png` is the combined overview (11). A single genome keeps the flat layout above. Subdirectories of genomes from an earlier run are left alone.
 - **[PROPOSED]** The combined summary's `genome` column holds each genome's label; folders are named after `name`. `analysis.json`'s `target` gains `display_name` (`null` when none).
   - With family grouping disabled the self-search is not run and `alignments/reference_self.tsv` is empty.
@@ -875,8 +894,8 @@ build-backend = "hatchling.build"
 name = "homolocus"
 version = "0.1.0"
 description = "Find homologous genomic regions in bacterial genomes from the proteins of a reference region, tolerant of gene loss, insertions, duplications and rearrangements."
-requires-python = ">=3.10"
-dependencies = ["biopython>=1.80", "pandas>=2.0", "matplotlib>=3.8", "pyrodigal>=3.0"]
+requires-python = ">=3.13"
+dependencies = ["biopython>=1.85", "pandas>=2.2.3", "matplotlib>=3.9.2", "pyrodigal>=3.6.2"]
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-cov", "hypothesis", "ruff", "mypy", "pandas-stubs"]
@@ -889,8 +908,10 @@ homolocus = "homolocus.cli:main"
 - Mandatory: Biopython, pandas, Matplotlib, Pyrodigal.
 - DIAMOND is an external executable checked at runtime.
 - Tests needing DIAMOND are marked `@pytest.mark.diamond` and skipped with a clear message when it is absent.
-- **[DECIDED]** Continuous integration (GitHub Actions, `.github/workflows/tests.yml`) runs `ruff check`, `ruff format --check`, `mypy src` and the full test suite on Python 3.10–3.13 for every pull request and push to `main`. It installs DIAMOND 2.2.9 from the official release, pinned by SHA-256. It sets `HOMOLOCUS_REQUIRE_DIAMOND=1`, which makes a missing DIAMOND a test failure instead of a skip.
-- **[PROPOSED]** Runtime dependencies carry tested lower bounds and no upper bounds: Biopython 1.80, pandas 2.0, Matplotlib 3.8, Pyrodigal 3.0. A CI job (`minimum versions`) installs exactly these versions on Python 3.10, with NumPy below 2 because pandas 2.0 is built against NumPy 1, and runs the full suite. A floor that cannot be proven is raised, not guessed.
+- **[DECIDED]** Continuous integration (GitHub Actions, `.github/workflows/tests.yml`) runs `ruff check`, `ruff format --check`, `mypy src` and the full test suite on Python 3.13 and 3.14 for every pull request and push to `main`. It installs DIAMOND 2.2.9 from the official release, pinned by SHA-256. It sets `HOMOLOCUS_REQUIRE_DIAMOND=1`, which makes a missing DIAMOND a test failure instead of a skip.
+- **[PROPOSED]** The full suite keeps at least 98 % branch coverage: `fail_under` in the coverage configuration, checked in every CI test job.
+- **[PROPOSED]** A scheduled workflow (`.github/workflows/prerelease.yml`) runs the full suite weekly, and on demand, on Python 3.13 against the newest pre-releases of the dependencies (`pip install --pre`), to catch upstream changes early. It does not block pull requests.
+- **[PROPOSED]** Runtime dependencies carry tested lower bounds and no upper bounds: Biopython 1.85, pandas 2.2.3, Matplotlib 3.9.2, Pyrodigal 3.6.2, the first releases with Python 3.13 wheels. A CI job (`minimum versions`) installs exactly these versions on Python 3.13 and runs the full suite. A floor that cannot be proven is raised, not guessed.
 - **[PROPOSED]** Releases: a CI job (`build`) builds the sdist and wheel on every pull request, checks them with `twine check --strict`, checks the wheel contents and installs the wheel into a clean environment to run `homolocus --help`. `.github/workflows/release.yml` builds again on a `v*` tag, refuses a tag that differs from the package version, and publishes to PyPI through Trusted Publishing from the `pypi` environment. Tagging and enabling the publisher are the maintainer's steps. `CHANGELOG.md` follows Keep a Changelog.
 - mypy runs in strict mode. Missing type information is ignored only for Biopython, which ships none. pandas is typed through `pandas-stubs`.
 - The quality-gate tools of section 17 ([crapper](https://github.com/unclebob/crapper), [dryer](https://github.com/unclebob/dryer), [mutator](https://github.com/unclebob/mutator)) are external, optional development tools checked out next to the repository. They are not Python dependencies of the package. Their output (`.metrics/`, `target/`) is not committed.
@@ -953,12 +974,13 @@ homolocus/
 │       ├── __init__.py
 │       ├── layout.py              # tracks and gene glyphs from results (pure)
 │       └── region_plot.py
-└── tests/
-    ├── test_models/
-    ├── test_annotation/
-    ├── test_search/
-    ├── test_detection/
-    └── test_visualization/
+├── tests/
+│   ├── test_models/
+│   ├── test_annotation/
+│   ├── test_search/
+│   ├── test_detection/
+│   └── test_visualization/
+└── benchmarks/                    # real-data checks, outside the test suite (17)
 ```
 
 ────────
@@ -988,6 +1010,8 @@ Cover biological edge cases, not only successful parsing. Use small synthetic ge
 **Test behaviour, not implementation.** Tests call the public API and module functions the way their user does and check the result that user would see. A test that would still pass if every function returned nothing is removed. Write the failing test before the code it covers.
 
 **Property-based tests.** Use `hypothesis` for invariants such as coordinate round-trips (1-based inclusive ↔ 0-based half-open) and interval unions (coverage never double counts and never exceeds 1).
+
+**[PROPOSED] Real-data benchmarks.** `benchmarks/` holds checks against public genomes, outside the test suite and never run by `pytest`. They need network access and DIAMOND, download into a git-ignored directory, and report their findings instead of asserting them. What they show informs section 18; it never changes a default silently.
 
 **Quality gates.** Run on `src/` before a change is considered done:
 
@@ -1034,6 +1058,16 @@ Cover biological edge cases, not only successful parsing. Use small synthetic ge
 29. Uninformative products do not name families; arrows labelled by `/gene` name else family ID, staggered in two rows; a wrapping legend; missing families reported in `summary.tsv` instead of on plots, 7.6, 11, 14.
 30. Matched-gene opacity from the identity of its colour match on a fixed scale (50 % at `min_identity`, 100 % at 100 % identity) with an opacity key, 11.
 31. Genome presentation names and order from a `--names` mapping file (file name, tab, name; path ignored), shown as labels while folders keep `name`; unmatched lines warn, malformed or duplicated ones exit 1, 5.3, 11, 12, 13, 14, 16.
+32. gzip-compressed reference and target files, detected from content, with `.gz` removed from genome names, 2.1, 2.2, 5.3, 12.
+33. Short model reprs without sequences or raw output; parse warnings kept on `Genome` and `ReferenceRegion` and written to `analysis.json` with `reference: `/`target: ` prefixes; family names in `analysis.json`, 5, 5.3, 5.4, 14.
+34. Progress through the `homolocus` logger with no handlers in the package; CLI progress on stderr at INFO with `-q`/`-v`; `--version` with the DIAMOND version; exit code 130 on interrupt, 13.
+35. Overview capped at `PlotOptions.candidates` per genome with a note naming what was left out; pages of at most `lines_per_page` lines (`regions.png`, `regions_002.png`, …); `plot_pages()`; `--no-plots`; `parameters.plots` in `analysis.json`, 11, 11.4, 13, 14.
+36. A 98 % branch-coverage floor and a weekly pre-release CI job, 15.
+37. A `benchmarks/` directory of real-data checks that report rather than assert, outside the test suite, 16, 17, 18.
+38. A per-command DIAMOND `timeout` (default 3600 s) that turns a stalled search into an error, with no automatic retry, 6.2, 13.
+39. DIAMOND `masking` setting, default `"none"`, after the LEE benchmark showed default masking hiding the repeats of an identical protein, 6.2, 13, 17.
+40. Python 3.13 or newer, tested on 3.13 and 3.14, with dependency floors raised to the first releases that ship Python 3.13 wheels, 15.
+41. Minimum DIAMOND raised from 2.0 (item 16) to 2.2.9, the version CI tests, after repeated stalls with 2.1.19, 6.2.
 
 **Still open:**
 

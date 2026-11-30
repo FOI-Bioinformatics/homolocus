@@ -208,6 +208,7 @@ def test_gene_rows_of_every_candidate_carry_its_id() -> None:
 # Writing the output directory (spec 14)
 
 import json  # noqa: E402
+import re  # noqa: E402
 
 from homolocus import SkippedFeature, SkipReason  # noqa: E402
 
@@ -375,8 +376,10 @@ def test_analysis_records_versions_parameters_and_inputs(tmp_path) -> None:
         "n_contigs": 1,
         "n_genes": 6,
     }
+    names = ["sitA", None, "iron ABC transporter permease SitC", None]
     assert data["families"] == [
-        {"id": f"F{n + 1:03d}", "gene_ids": [g.id]} for n, g in enumerate(REF_GENES)
+        {"id": f"F{n + 1:03d}", "name": names[n], "gene_ids": [g.id]}
+        for n, g in enumerate(REF_GENES)
     ]
     assert data["n_candidates"] == 2
     assert data["warnings"] == []
@@ -424,4 +427,81 @@ def test_analysis_is_sorted_indented_and_has_no_timestamp(tmp_path) -> None:
     text = (tmp_path / "analysis.json").read_text()
     assert text.endswith("}\n")
     assert text.startswith('{\n  "families"')
-    assert "time" not in text.lower()
+    assert not re.search(r"\d{4}-\d{2}-\d{2}|\d{2}:\d{2}:\d{2}", text)  # no date or clock time
+    assert not any(TIMESTAMP_KEY.fullmatch(key) for key in json_keys(json.loads(text)))
+
+
+TIMESTAMP_KEY = re.compile(r"(timestamp|time|date|datetime|created|generated)(_at)?")
+
+
+def json_keys(value) -> list[str]:
+    """Every key at any depth of a parsed JSON value."""
+    if isinstance(value, dict):
+        return [key for key, inner in value.items() for key in (key, *json_keys(inner))]
+    if isinstance(value, list):
+        return [key for inner in value for key in json_keys(inner)]
+    return []
+
+
+def test_analysis_lists_parse_warnings_of_reference_and_target_before_run_warnings(
+    tmp_path,
+) -> None:
+    reference = replace(REFERENCE, parse_warnings=("contig ref: pseudogene: 1",))
+    genome = replace(
+        GENOME, parse_warnings=("contig t1: 2 untranslatable", "contig t2: pseudogene: 1")
+    )
+    data = analysis(tmp_path, reference=reference, genome=genome, warnings=("careful",))
+    assert data["warnings"] == [
+        "reference: contig ref: pseudogene: 1",
+        "target: contig t1: 2 untranslatable",
+        "target: contig t2: pseudogene: 1",
+        "careful",
+    ]
+
+
+from homolocus import PlotOptions  # noqa: E402
+
+
+def many(n_candidates: int) -> RegionResults:
+    """The sample results with their two candidates repeated to ``n_candidates``."""
+    found = results()
+    return replace(found, candidates=(found.candidates * n_candidates)[:n_candidates])
+
+
+def titles(figure) -> list[str]:
+    return [axis.get_title(loc="left") for axis in figure.axes if axis.get_title(loc="left")]
+
+
+def test_plot_pages_split_a_long_overview_and_plot_returns_the_first() -> None:
+    options = PlotOptions(candidates=0, lines_per_page=3)
+    pages = many(5).plot_pages(options)
+    assert [len(titles(page)) for page in pages] == [3, 3, 2]
+    assert titles(many(5).plot(options)) == titles(pages[0])
+    assert len(titles(many(5).plot())) == 4  # default: reference and three candidates
+
+
+def test_write_adds_one_png_per_page_and_removes_stale_pages(tmp_path) -> None:
+    many(5).write(tmp_path, plots=PlotOptions(candidates=0, lines_per_page=2))
+    pages = sorted(p.name for p in (tmp_path / "plots").glob("regions*.png"))
+    assert pages == ["regions.png", *(f"regions_00{n}.png" for n in range(2, 6))]
+    many(5).write(tmp_path, plots=PlotOptions(candidates=0, lines_per_page=4))
+    pages = sorted(p.name for p in (tmp_path / "plots").glob("regions*.png"))
+    assert pages == ["regions.png", "regions_002.png"]
+
+
+def test_writing_without_plots_removes_earlier_plots_only(tmp_path) -> None:
+    many(3).write(tmp_path, plots=PlotOptions(candidates=0, lines_per_page=2))
+    (tmp_path / "plots" / "notes.png").write_text("mine")
+    many(3).write(tmp_path, plots=None)
+    assert [p.name for p in (tmp_path / "plots").iterdir()] == ["notes.png"]
+    assert (tmp_path / "candidates" / "candidate_003.tsv").is_file()
+    results().write(tmp_path / "fresh", plots=None)
+    assert not (tmp_path / "fresh" / "plots").exists()
+
+
+def test_analysis_records_the_plot_options_or_none(tmp_path) -> None:
+    results().write(tmp_path / "a", plots=PlotOptions(candidates=5))
+    data = json.loads((tmp_path / "a" / "analysis.json").read_text())
+    assert data["parameters"]["plots"] == {"candidates": 5, "lines_per_page": 30}
+    results().write(tmp_path / "b", plots=None)
+    assert json.loads((tmp_path / "b" / "analysis.json").read_text())["parameters"]["plots"] is None

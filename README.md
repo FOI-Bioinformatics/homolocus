@@ -16,13 +16,19 @@ It tolerates:
 
 ## Install
 
-homolocus needs Python 3.10 or later and the DIAMOND executable.
+homolocus needs Python 3.13 or later and the DIAMOND executable.
 
-1. Install DIAMOND 2.0 or later from its [releases](https://github.com/bbuchfink/diamond/releases), and put `diamond` on your `PATH`. CI uses DIAMOND 2.2.9. You can check with `diamond version`.
+1. Install DIAMOND 2.2.9 or later and put `diamond` on your `PATH`. With conda or mamba:
+
+    ```bash
+    conda install -c conda-forge -c bioconda "diamond>=2.2.9"
+    ```
+
+    Or take a binary from its [releases](https://github.com/bbuchfink/diamond/releases). CI tests DIAMOND 2.2.9. Check with `diamond version`.
 2. Install homolocus from a checkout of this repository (it isn't on PyPI yet):
 
 ```bash
-git clone https://github.com/emilhaegglund/homolocus.git
+git clone https://github.com/FOI-Bioinformatics/homolocus.git
 cd homolocus
 pip install .
 ```
@@ -55,10 +61,10 @@ results written to results/
 Search several target genomes in one run by giving `--genome` more than one file:
 
 ```bash
-homolocus find --reference ecoli_pai.gbk --genome strain_a.fna strain_b.gbk --output results/
+homolocus find --reference ecoli_pai.gbk --genome strain_a.fna.gz strain_b.gbk --output results/
 ```
 
-The reference families and its self-search are computed once. Each genome is then searched on its own, so its results are the same as a run with that genome alone. Genomes are named after their files (`strain_a`, `strain_b`), and names must be unique. Each candidate line starts with its genome, and a genome without candidates prints `strain_b: no candidates`.
+The reference families and its self-search are computed once. Each genome is then searched on its own, so its results are the same as a run with that genome alone. Genomes are named after their files without the extension and any `.gz` (`strain_a`, `strain_b`), and names must be unique. Each candidate line starts with its genome, and a genome without candidates prints `strain_b: no candidates`.
 
 ### Naming and ordering genomes
 
@@ -87,9 +93,12 @@ Run `homolocus find --help` to see every option and its default. The exit code i
 
 - 0 on success, including when nothing is found;
 - 2 for a usage error or an invalid setting;
-- 1 when an input can't be read or is invalid, or DIAMOND is missing or fails.
+- 1 when an input can't be read or is invalid, or DIAMOND is missing or fails;
+- 130 when the run is interrupted with Ctrl-C.
 
-Errors are one line on stderr.
+Errors are one line on stderr. While it runs, `find` reports its progress on stderr (the reference and its families, each genome read and searched, and where the results go); stdout holds only the summary above. `--quiet` (`-q`) shows only warnings and errors, and `--verbose` (`-v`) also shows each DIAMOND command. `homolocus --version` prints the homolocus and DIAMOND versions.
+
+In Python, progress goes to the `homolocus` logger, which prints nothing unless logging is configured, for example with `logging.basicConfig(level=logging.INFO)`.
 
 ## Quick start: Python
 
@@ -149,6 +158,8 @@ Each candidate (`results.candidates`, ranked best first) keeps its evidence:
 
 **Target.** The target is one assembly with one or more contigs, as GenBank or FASTA. The format is detected from the file content, not the extension.
 
+**Compressed files.** Reference and target files may be gzip-compressed, as NCBI distributes them (`.fna.gz`, `.gbff.gz`). Compression is also detected from the content.
+
 - `--annotation auto` (the default) uses the CDS of a GenBank file when it has any, and predicts genes with Pyrodigal otherwise, which includes every FASTA file.
 - `--annotation pyrodigal` always predicts genes.
 - Contigs are linear and analysed independently. A candidate never spans two contigs.
@@ -181,7 +192,7 @@ results/
 │   ├── candidate_001.tsv     # genes and matches of each candidate
 │   └── ...
 ├── plots/
-│   ├── regions.png           # reference and every candidate, one line each
+│   ├── regions.png           # reference and the best candidates, one line each
 │   ├── candidate_001.png     # one candidate with its score components
 │   └── ...
 ├── alignments/
@@ -206,8 +217,18 @@ results/
     - `is_best_copy` marks the copy used for scoring.
     - Gene `flags` are `partial`, `split_fragment` and `fused`.
 - **Plots:** every candidate reads in the reference direction. A reversed candidate keeps its real coordinates on a descending axis, with `reversed` in its title and axis label. Families keep one colour across all plots. Each gene arrow is labelled with its family's `/gene` name, or the family ID when there is none (`anmK`, `F002`), and neighbouring labels alternate between two rows. The legend maps every family to its colour and name (`F001 anmK`, names over 24 characters shortened) and wraps to fit. A matched gene's opacity shows how conserved it is: solid at 100 % identity, fading to half opacity at the search's `--min-identity`, with a small key in the legend; exact identities are in the candidate TSVs. Unrelated genes are grey, and the best copy of each family is outlined. Missing families aren't noted on the plots; `summary.tsv` lists them.
-- **Several genomes:** `results/<genome>/` holds the layout above for each genome. `results/summary.tsv` lists every candidate of every genome with a leading `genome` column. `results/plots/regions.png` shows the reference and every genome's candidates, titled by genome, and notes genomes without candidates. A single genome keeps the layout above.
+- **Overview size:** `regions.png` draws the best three candidates of each genome (`--plot-candidates`, 0 for all), and the reference line notes how many more are in `summary.tsv`. An overview of more than 30 lines (`--plot-lines-per-page`) continues in `regions_002.png`, `regions_003.png`, …, each page starting with the reference line. Tables and candidate plots always cover every candidate. `--no-plots` writes tables and `analysis.json` only, which is faster for many genomes.
+- **Several genomes:** `results/<genome>/` holds the layout above for each genome. `results/summary.tsv` lists every candidate of every genome with a leading `genome` column. `results/plots/regions.png` shows the reference and the best candidates of every genome, titled by genome, and notes genomes without candidates. A single genome keeps the layout above.
 - **Deterministic:** the same input and settings give byte-identical files, with no timestamps. Writing again into a directory replaces the files homolocus manages, removes stale candidate files, and leaves other files alone.
+
+## Reading the results
+
+- **The score ranks, it doesn't measure probability.** It is a weighted sum of five components, so 0.82 means "better than 0.61 in this run", not "82 % likely to be the region". Compare candidates with each other, not against a fixed cutoff.
+- **The thresholds and weights are starting values.** They were chosen by hand and are not yet validated on real data (section 18 of `SPECIFICATION.md`). Treat the ranking as evidence to inspect, not as a verdict.
+- **Read the components, not only the total.** A high `content` with a low `order` is a region whose genes are present but rearranged. A high `order` with a low `content` is a fragment of the region. `spacing` well below 1 means the candidate is stretched or compressed compared with the reference, so look for a large insertion.
+- **`reference_coverage` is the plainest number:** the fraction of reference families represented. `missing_families` names the ones that are absent.
+- **Flags describe the gene structure, not the quality.** `split` and `fusion` mean a reference protein was found in pieces, or one target protein matched several families. `edge` means the candidate lies near a contig end, so the region may continue into the next contig and look shorter than it is. Flags never change the score.
+- **Check the candidate plot and TSV before concluding.** The plot shows which families are present, in what order and orientation; the TSV gives each match's identity and coverage.
 
 ## Options
 
@@ -224,6 +245,8 @@ All settings have defaults, so only `--reference`, `--genome` and `--output` are
 | `--max-hsps` | `0` | HSPs per pair; 0 reports all |
 | `--hsp-evalue` | `0.001` | per-HSP E-value passed to DIAMOND |
 | `--threads` | `unset` | DIAMOND threads; unset leaves DIAMOND's default |
+| `--timeout` | `3600.0` | seconds each DIAMOND command may run before it is stopped |
+| `--masking` | `none` | DIAMOND masking of repeats and low-complexity regions, `none` or `tantan` |
 
 ### Family grouping
 
@@ -264,7 +287,36 @@ Weights are normalised to sum to 1.
 | `--weight-orientation` | `0.1` | relative strands |
 | `--weight-spacing` | `0.05` | candidate span versus reference span |
 
-Other options are `--annotation auto|pyrodigal` and, for the reference, `--contig`, `--start` and `--end`.
+### Plots
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--plot-candidates` | `3` | candidates drawn per genome in the overview; 0 draws all |
+| `--plot-lines-per-page` | `30` | most lines per overview page, reference line included |
+
+`--no-plots` skips the plots. Other options are `--annotation auto|pyrodigal` and, for the reference, `--contig`, `--start` and `--end`.
+
+## Troubleshooting
+
+Every error is one line on stderr and stops the run before writing anything.
+
+- **`DIAMOND executable 'diamond' not found on PATH`** — install DIAMOND (see Install). If it lives somewhere unusual, add that directory to `PATH`.
+- **`DIAMOND 2.2.9 or newer is required; found 2.1.19`** — an older DIAMOND is first on `PATH`. Check with `diamond version`, and upgrade it (`conda install -c conda-forge -c bioconda "diamond>=2.2.9"`).
+- **`record 'X' has no sequence`** — the GenBank file holds annotation without the sequence. On NCBI, download "GenBank (full)" rather than "GenBank"; files saved from a viewer are often sequence-less too.
+- **`min_matches 3 exceeds the 2 reference families`** — the reference region has fewer families than a candidate must represent. Use a larger region, or lower `--min-matches`.
+- **`the reference region has no searchable protein-coding genes`** — the coordinates are wrong, the region has no CDS, or every CDS was skipped (pseudogene, compound location, untranslatable). `analysis.json` lists what was skipped.
+- **`duplicate genome name 'x'`** — two `--genome` files share a file name, which would collide in the output folders. Rename one; the path doesn't matter, only the file name.
+- **`has duplicate gene IDs`** — one contig has two CDS with identical coordinates and strand. Deduplicate the annotation.
+- **`damaged gzip file`** — the compressed input is truncated or corrupt, often a half-finished download. Fetch it again.
+- **`unrecognised format in X; expected GenBank or FASTA`** — the file isn't GenBank or FASTA. The format is read from the content, so an extension alone doesn't decide it.
+
+Other situations:
+
+- **No candidates.** The region may genuinely be absent. If you expect it, lower `--min-reference-coverage` or `--min-matches`, or `--min-identity` for a distant relative, and look at `analysis.json` to confirm the reference families were built as you expected.
+- **A run that seems to hang.** homolocus prints progress, so the last line tells you where it stopped. If it stops at a search, DIAMOND is still running: `--verbose` shows each DIAMOND command so you can try it yourself. DIAMOND itself has occasionally stalled at 0 % CPU without exiting. Each DIAMOND command is stopped after an hour by default (`--timeout`), and the run then fails with an error saying so; starting it again has been enough. Raise `--timeout` only if your searches are genuinely that slow.
+- **`DIAMOND blastp did not finish within 3600 s`** — the stall above, caught by the timeout. Run again.
+- **Repeat-rich genes and masking.** DIAMOND's masking of repeats and low-complexity regions is off by default (`--masking none`). With it on, an identical copy of the LEE protein espF aligned over less than half its length and its family was reported missing. If repeats in your proteins cause spurious matches, `--masking tantan` turns masking on.
+- **Plots are slow or enormous.** With many genomes, draw fewer lines with `--plot-candidates`, or skip plotting with `--no-plots` and use `summary.tsv`.
 
 ## Limitations in v0.1
 
@@ -287,7 +339,7 @@ mypy src
 
 Tests that need DIAMOND are marked `diamond` and skipped with a message when it is missing. Set `HOMOLOCUS_REQUIRE_DIAMOND=1` to make them fail instead, as CI does.
 
-CI (`.github/workflows/tests.yml`) runs lint, types and the full suite on Python 3.10–3.13 with DIAMOND 2.2.9. The optional quality gates (CRAP score, duplication and mutation testing) are described in `CLAUDE.md` and section 17 of the specification.
+CI (`.github/workflows/tests.yml`) runs lint, types and the full suite on Python 3.13 and 3.14 with DIAMOND 2.2.9. The optional quality gates (CRAP score, duplication and mutation testing) are described in `CLAUDE.md` and section 17 of the specification.
 
 The design, every decision and its status, and a glossary are in [SPECIFICATION.md](SPECIFICATION.md).
 

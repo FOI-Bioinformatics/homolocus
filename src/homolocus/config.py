@@ -14,6 +14,9 @@ Sensitivity = Literal[
 ]
 SENSITIVITIES: tuple[Sensitivity, ...] = get_args(Sensitivity)
 
+Masking = Literal["none", "tantan"]
+MASKINGS: tuple[Masking, ...] = get_args(Masking)
+
 
 @dataclass(frozen=True)
 class DiamondSearch:
@@ -23,7 +26,10 @@ class DiamondSearch:
     to aggregated GeneMatch evidence. ``hsp_evalue`` is the looser per-HSP
     cutoff passed to DIAMOND. ``max_target_seqs`` 0 means unlimited and
     ``max_hsps`` 0 reports all HSPs per pair. ``threads`` None leaves DIAMOND's
-    default.
+    default. ``timeout`` is how many seconds each DIAMOND command may run before
+    it is stopped; None sets no limit. ``masking`` is DIAMOND's masking of
+    repeats and low-complexity regions; the default "none" lets an identical
+    repeat-rich protein align over its whole length.
     """
 
     evalue: float = 1e-5
@@ -33,6 +39,8 @@ class DiamondSearch:
     max_hsps: int = 0
     hsp_evalue: float = 1e-3
     threads: int | None = None
+    timeout: float | None = 3600.0
+    masking: Masking = "none"
 
     def __post_init__(self) -> None:
         if self.evalue < 0:
@@ -45,6 +53,8 @@ class DiamondSearch:
             raise ValueError(
                 f"unknown sensitivity {self.sensitivity!r}; expected one of {SENSITIVITIES}"
             )
+        if self.masking not in MASKINGS:
+            raise ValueError(f"unknown masking {self.masking!r}; expected one of {MASKINGS}")
         self._check_counts()
 
     def _check_counts(self) -> None:
@@ -54,6 +64,8 @@ class DiamondSearch:
             raise ValueError(f"max_hsps {self.max_hsps} must not be negative")
         if self.threads is not None and self.threads < 1:
             raise ValueError(f"threads {self.threads} must be at least 1")
+        if self.timeout is not None and self.timeout <= 0:
+            raise ValueError(f"timeout {self.timeout} must be positive")
 
 
 @dataclass(frozen=True)
@@ -168,3 +180,26 @@ class ScoringWeights:
 
     def _total(self) -> float:
         return float(sum(getattr(self, name) for name in _COMPONENTS))
+
+
+@dataclass(frozen=True)
+class PlotOptions:
+    """What the written overview plots show (spec 11.1, 11.4).
+
+    ``candidates`` is the most candidate lines drawn per genome, best-ranked
+    first; 0 draws all. An overview longer than ``lines_per_page`` lines is
+    split into pages, each starting with the reference line.
+    """
+
+    candidates: int = 3
+    lines_per_page: int = 30
+
+    def __post_init__(self) -> None:
+        if self.candidates < 0:
+            raise ValueError(f"candidates {self.candidates} must be 0 (all) or more")
+        if self.lines_per_page < 2:
+            raise ValueError(f"lines_per_page {self.lines_per_page} must be at least 2")
+
+
+DEFAULT_PLOTS = PlotOptions()
+"""The plot options used when none are given."""

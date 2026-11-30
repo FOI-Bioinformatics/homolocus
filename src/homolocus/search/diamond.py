@@ -4,14 +4,16 @@ This is the only module that knows about DIAMOND. It turns DIAMOND output
 into Alignment models with canonical gene IDs and internal coordinates.
 """
 
+import logging
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
-from homolocus.config import DiamondSearch
+from homolocus.config import DiamondSearch, Masking
 from homolocus.coordinates import to_zero_based
 from homolocus.models.alignment import Alignment
 from homolocus.search.protein_index import ProteinIndex
@@ -34,9 +36,13 @@ OUTPUT_FIELDS = (
 )
 """Tabular columns requested from DIAMOND (spec 6.4)."""
 
+logger = logging.getLogger(__name__)
+
 _COLUMN = {name: position for position, name in enumerate(OUTPUT_FIELDS)}
 
-MINIMUM_VERSION = (2, 0)
+MINIMUM_VERSION = (2, 2, 9)
+"""Oldest supported DIAMOND, the version CI tests against (spec 6.2)."""
+_MINIMUM = ".".join(map(str, MINIMUM_VERSION))
 
 _VERSION = re.compile(r"diamond version (\d+)\.(\d+)\.(\d+)")
 _SortKey = tuple[str, str, int, int]
@@ -91,10 +97,16 @@ def blastp_command(
         str(config.max_target_seqs),
         "--max-hsps",
         str(config.max_hsps),
+        "--masking",
+        MASKING_FLAGS[config.masking],
         *_sensitivity(config),
         "--quiet",
         *_threads(config),
     ]
+
+
+MASKING_FLAGS: dict[Masking, str] = {"none": "0", "tantan": "1"}
+"""DIAMOND ``--masking`` values, in the numeric form DIAMOND 2.0 documented."""
 
 
 def _sensitivity(config: DiamondSearch) -> list[str]:
@@ -159,19 +171,18 @@ def _alignment(fields: list[str], index: ProteinIndex) -> Alignment:
 
 
 def parse_version(text: str) -> str:
-    """Version string from ``diamond version`` output; 2.0 or newer is required."""
+    """Version string from ``diamond version`` output; 2.2.9 or newer is required."""
     match = _VERSION.search(text)
     if match is None:
         raise DiamondError(f"cannot read the DIAMOND version from {text.strip()!r}")
-    major, minor, _ = (int(part) for part in match.groups())
     version = ".".join(match.groups())
-    if (major, minor) < MINIMUM_VERSION:
-        raise DiamondError(f"DIAMOND 2.0 or newer is required; found {version}")
+    if tuple(int(part) for part in match.groups()) < MINIMUM_VERSION:
+        raise DiamondError(f"DIAMOND {_MINIMUM} or newer is required; found {version}")
     return version
 
 
 def diamond_version(executable: str = "diamond") -> str:
-    """Installed DIAMOND version. Raises if DIAMOND is missing or older than 2.0."""
+    """Installed DIAMOND version. Raises if DIAMOND is missing or older than 2.2.9."""
     return parse_version(_run([_resolve(executable), "version"]))
 
 
@@ -200,8 +211,8 @@ def search(
         query_fasta = _write(Path(workdir) / "queries.faa", index.reference_fasta())
         subject_fasta = _write(Path(workdir) / "subjects.faa", subjects)
         database = Path(workdir) / "subjects"
-        _run(makedb_command(program, subject_fasta, database, config))
-        _run(blastp_command(program, query_fasta, database, raw, config))
+        _run(makedb_command(program, subject_fasta, database, config), config.timeout)
+        _run(blastp_command(program, query_fasta, database, raw, config), config.timeout)
     alignments = parse_tabular(raw.read_text(encoding="utf-8").splitlines(), index)
     if self_search:
         return tuple(a for a in alignments if a.query_id != a.subject_id)
@@ -217,14 +228,25 @@ def _resolve(executable: str) -> str:
     path = shutil.which(executable)
     if path is None:
         raise DiamondNotFoundError(
-            f"DIAMOND executable {executable!r} not found on PATH; install DIAMOND 2.0 or newer"
+            f"DIAMOND executable {executable!r} not found on PATH;"
+            f" install DIAMOND {_MINIMUM} or newer"
         )
     return path
 
 
-def _run(command: list[str]) -> str:
+def _run(command: list[str], timeout: float | None = None) -> str:
+    """Run one DIAMOND command; stop it after ``timeout`` seconds (spec 6.2)."""
+    logger.debug("running: %s", shlex.join(command))
     try:
-        completed = subprocess.run(command, check=True, capture_output=True, text=True)
+        completed = subprocess.run(
+            command, check=True, capture_output=True, text=True, timeout=timeout
+        )
+    except subprocess.TimeoutExpired as error:
+        raise DiamondError(
+            f"DIAMOND {command[1]} did not finish within {timeout:g} s and was stopped;"
+            " it may have stalled. Run again, or raise the timeout (--timeout)"
+            " if the search is genuinely slow"
+        ) from error
     except subprocess.CalledProcessError as error:
         raise DiamondError(
             f"DIAMOND {command[1]} failed (exit {error.returncode}): {error.stderr.strip()}"

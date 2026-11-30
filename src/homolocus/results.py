@@ -11,7 +11,14 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from homolocus.config import DiamondSearch, FamilyGrouping, RegionDetection, ScoringWeights
+from homolocus.config import (
+    DEFAULT_PLOTS,
+    DiamondSearch,
+    FamilyGrouping,
+    PlotOptions,
+    RegionDetection,
+    ScoringWeights,
+)
 from homolocus.coordinates import strand_char, to_one_based
 from homolocus.models.cluster import Cluster, FamilyEvidence
 from homolocus.models.gene import Gene
@@ -98,6 +105,14 @@ class RegionResults:
         """The top-ranked candidate, or None when nothing passed."""
         return self.candidates[0] if self.candidates else None
 
+    def __repr__(self) -> str:
+        best = self.best_candidate
+        best_score = None if best is None else round(best.score, 3)
+        return (
+            f"RegionResults(genome={self.genome.label!r}, families={len(self.families)}, "
+            f"candidates={len(self.candidates)}, best_score={best_score})"
+        )
+
     @staticmethod
     def candidate_id(rank: int) -> str:
         """ID of the candidate at a 1-based rank: ``candidate_001``, ..."""
@@ -136,17 +151,23 @@ class RegionResults:
                 rows.append({**base, **_match_columns(match, family)})
         return rows
 
-    def write(self, output_dir: str | Path) -> None:
-        """Write every output file of spec 14 to ``output_dir``."""
+    def write(self, output_dir: str | Path, plots: PlotOptions | None = DEFAULT_PLOTS) -> None:
+        """Write every output file of spec 14 to ``output_dir``; ``plots=None`` skips plots."""
         from homolocus.output import write_results  # noqa: PLC0415
 
-        write_results(self, output_dir)
+        write_results(self, output_dir, plots)
 
-    def plot(self) -> "Figure":
-        """Overview figure: reference line and one line per candidate (spec 11.1)."""
+    def plot(self, options: PlotOptions = DEFAULT_PLOTS) -> "Figure":
+        """First page of the overview: reference line and drawn candidates (spec 11.1)."""
         from homolocus.visualization.region_plot import overview_figure  # noqa: PLC0415
 
-        return overview_figure(self)
+        return overview_figure(self, options)
+
+    def plot_pages(self, options: PlotOptions = DEFAULT_PLOTS) -> tuple["Figure", ...]:
+        """Every page of the overview (spec 11.1, 11.4)."""
+        from homolocus.visualization.region_plot import overview_pages  # noqa: PLC0415
+
+        return overview_pages(self, options)
 
     def plot_candidate(self, rank: int) -> "Figure":
         """Detailed figure for the candidate at a 1-based rank (spec 11.2)."""
@@ -199,27 +220,44 @@ class GenomeSetResults:
     def __iter__(self) -> Iterator[RegionResults]:
         return iter(self.results)
 
+    def __repr__(self) -> str:
+        candidates = sum(len(r.candidates) for r in self.results)
+        return f"GenomeSetResults(genomes={len(self.results)}, candidates={candidates})"
+
     def __len__(self) -> int:
         return len(self.results)
 
     def __getitem__(self, name: str) -> RegionResults:
-        """The results of the genome with this name or label. Raises KeyError otherwise."""
-        for results in self.results:
-            if name in (results.genome.name, results.genome.label):
-                return results
-        raise KeyError(name)
+        """The results of the genome with this name, else this label. Raises KeyError otherwise.
 
-    def write(self, output_dir: str | Path) -> None:
-        """Write one directory per genome plus a combined summary and plot (spec 14)."""
+        A name always wins over a label, so a display name can never hide
+        another genome.
+        """
+        by_name = {results.genome.name: results for results in self.results}
+        if name in by_name:
+            return by_name[name]
+        return {results.genome.label: results for results in self.results}[name]
+
+    def write(self, output_dir: str | Path, plots: PlotOptions | None = DEFAULT_PLOTS) -> None:
+        """Write one directory per genome plus a combined summary and plot (spec 14).
+
+        ``plots=None`` writes no plots and removes those of an earlier run.
+        """
         from homolocus.output import write_genome_set  # noqa: PLC0415
 
-        write_genome_set(self, output_dir)
+        write_genome_set(self, output_dir, plots)
 
-    def plot(self) -> "Figure":
-        """Combined overview: the reference, then every genome's candidates (spec 11)."""
+    def plot(self, options: PlotOptions = DEFAULT_PLOTS) -> "Figure":
+        """First page of the combined overview of every genome (spec 11)."""
         from homolocus.visualization.region_plot import genome_set_figure  # noqa: PLC0415
 
-        return genome_set_figure(self)
+        return genome_set_figure(self, options)
+
+    def plot_pages(self, options: PlotOptions = DEFAULT_PLOTS) -> tuple["Figure", ...]:
+        """Every page of the combined overview (spec 11, 11.4)."""
+        from homolocus.visualization.region_plot import genome_set_pages  # noqa: PLC0415
+
+        return genome_set_pages(self, options)
 
     def to_dataframe(self) -> pd.DataFrame:
         """Every candidate of every genome, ``genome`` first (spec 12, 14)."""
@@ -241,7 +279,10 @@ def check_genome_names(names: Iterable[str | None]) -> None:
         if "/" in name or name.startswith("."):
             raise ValueError(f"genome name {name!r} is not usable as a directory name")
         if name in seen:
-            raise ValueError(f"duplicate genome name {name!r}; genome names must be unique")
+            raise ValueError(
+                f"duplicate genome name {name!r}; genome names must be unique "
+                "(names come from the file names; rename one of the files)"
+            )
         seen.add(name)
 
 
