@@ -839,7 +839,7 @@ homolocus find --reference ecoli_pai.gbk --genome target.gbk --output results/
 - **[PROPOSED]** After writing, `find` prints one line per candidate to stdout (rank, candidate ID, `contig:start-end` 1-based, score, reference coverage, flags), or `no candidates`, then the output directory. Warnings still go to stderr through the `warnings` module.
 - **[PROPOSED]** The package reports progress through the `logging` logger `homolocus` and never adds handlers itself, so API users see it only when they configure logging (`logging.basicConfig(level=logging.INFO)`). `INFO` reports the reference (its genes, and its families after the self-search), each genome read, `searching genome i/n: <label>` followed by `<label>: k candidates`, and the output directory written. `DEBUG` adds each DIAMOND command line.
 - **[PROPOSED]** `find` prints progress to stderr as `homolocus: <message>`, at `INFO` by default. `-q/--quiet` shows only warnings and errors; `-v/--verbose` adds `DEBUG`. Warnings still go through the `warnings` module, and stdout is unchanged.
-- **[PROPOSED]** `homolocus --version` prints `homolocus <version> (DIAMOND <version>)`, or `(DIAMOND not found)` when no `diamond` is on `PATH`, and exits 0.
+- **[PROPOSED]** `homolocus --version` prints `homolocus <version> (DIAMOND <version>)`, or `(DIAMOND not found)` when no `diamond` is on `PATH`. When DIAMOND is found but cannot be used (older than 2.2.9, or its version cannot be read), the parentheses show the problem instead, e.g. `homolocus 0.1.0 (DIAMOND 2.2.9 or newer is required; found 2.1.19)`. It exits 0 in every case.
 - **[PROPOSED]** A `plots` option group is generated from `PlotOptions`, prefixed `--plot-` (`--plot-candidates`, `--plot-lines-per-page`). `--no-plots` writes tables and `analysis.json` only.
 
 ────────
@@ -1068,6 +1068,7 @@ Cover biological edge cases, not only successful parsing. Use small synthetic ge
 39. DIAMOND `masking` setting, default `"none"`, after the LEE benchmark showed default masking hiding the repeats of an identical protein, 6.2, 13, 17.
 40. Python 3.13 or newer, tested on 3.13 and 3.14, with dependency floors raised to the first releases that ship Python 3.13 wheels, 15.
 41. Minimum DIAMOND raised from 2.0 (item 16) to 2.2.9, the version CI tests, after repeated stalls with 2.1.19, 6.2.
+42. `--version` shows why an installed DIAMOND cannot be used, instead of failing, 13.
 
 **Still open:**
 
