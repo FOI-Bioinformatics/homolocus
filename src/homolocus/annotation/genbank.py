@@ -4,13 +4,17 @@ Features are checked and translated here, once. Everything built from this
 module is trusted by the rest of the package.
 """
 
+import gzip
 import warnings
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TextIO
 
 from Bio import SeqIO
+from Bio.Seq import UndefinedSequenceError
 from Bio.SeqFeature import (
     AfterPosition,
     BeforePosition,
@@ -77,6 +81,40 @@ class ParsedRecord:
     skipped: list[SkippedFeature] = field(default_factory=list)
     trimmed: int = 0
     unparsed: int = 0
+    warning: str | None = None
+
+
+_GZIP_MAGIC = b"\x1f\x8b"
+
+
+@contextmanager
+def open_text(path: str | Path) -> Iterator[TextIO]:
+    """Open an input file as UTF-8 text, decompressing it if it is gzip (spec 2.2).
+
+    Compression is detected from the content. A damaged gzip file raises
+    ValueError naming the file.
+    """
+    try:
+        with _open(path) as handle:
+            yield handle
+    except (EOFError, gzip.BadGzipFile) as error:
+        raise ValueError(f"{path}: damaged gzip file ({error})") from error
+
+
+def _open(path: str | Path) -> TextIO:
+    with open(path, "rb") as probe:
+        compressed = probe.read(2) == _GZIP_MAGIC
+    if compressed:
+        return gzip.open(path, "rt", encoding="utf-8")
+    return open(path, encoding="utf-8")
+
+
+def genome_name(source: str | Path) -> str:
+    """Name a genome after its file, without ``.gz`` and the extension (spec 5.3)."""
+    path = Path(source)
+    if path.suffix.lower() == ".gz":
+        path = path.with_suffix("")
+    return path.stem
 
 
 def read_genbank(path: str | Path) -> Genome:
@@ -92,13 +130,23 @@ def genbank_genome(records: list[SeqRecord], source: str) -> Genome:
     check_unique_ids(records, source)
     contigs: dict[str, Contig] = {}
     skipped: list[SkippedFeature] = []
+    parse_warnings: list[str] = []
     for record in records:
         parsed = parse_record(record)
         contigs[record_id(record)] = record_contig(record, parsed.genes)
         skipped.extend(parsed.skipped)
+        parse_warnings.extend(_warnings_of(parsed))
     return Genome(
-        contigs=contigs, name=Path(source).stem, source=source, skipped_features=tuple(skipped)
+        contigs=contigs,
+        name=genome_name(source),
+        source=source,
+        skipped_features=tuple(skipped),
+        parse_warnings=tuple(parse_warnings),
     )
+
+
+def _warnings_of(parsed: ParsedRecord) -> tuple[str, ...]:
+    return () if parsed.warning is None else (parsed.warning,)
 
 
 def check_unique_ids(records: list[SeqRecord], source: str) -> None:
@@ -129,6 +177,7 @@ def read_reference_region(
         genes=tuple(parsed.genes),
         source_genome=str(path),
         skipped_features=tuple(parsed.skipped),
+        parse_warnings=_warnings_of(parsed),
     )
 
 
@@ -157,9 +206,26 @@ def _region(start: int | None, end: int | None, record_length: int) -> Region:
 
 
 def read_records(path: str | Path) -> list[SeqRecord]:
-    """Read all records of a GenBank file, closing the file before returning."""
-    with open(path, encoding="utf-8") as handle:
-        return list(SeqIO.parse(handle, "genbank"))
+    """Read all records of a GenBank file, closing the file before returning.
+
+    Raises ValueError naming the file and record when a record carries no
+    sequence, as in GenBank files saved without it.
+    """
+    with open_text(path) as handle:
+        records = list(SeqIO.parse(handle, "genbank"))
+    for record in records:
+        _require_sequence(record, path)
+    return records
+
+
+def _require_sequence(record: SeqRecord, path: str | Path) -> None:
+    try:
+        record_sequence(record)
+    except UndefinedSequenceError:
+        raise ValueError(
+            f"{path}: record {record_id(record)!r} has no sequence; save the GenBank file "
+            "with its sequence (from NCBI, choose 'GenBank (full)')"
+        ) from None
 
 
 def record_id(record: SeqRecord) -> str:
@@ -212,7 +278,7 @@ def parse_record(record: SeqRecord, region: Region | None = None) -> ParsedRecor
             _add_cds(
                 parsed, CdsFeature.from_biopython(feature, feature.location, contig_id, record)
             )
-    _warn_summary(contig_id, parsed)
+    parsed.warning = _warn_summary(contig_id, parsed)
     return parsed
 
 
@@ -298,7 +364,7 @@ def _five_prime_partial(location: Location) -> bool:
     return isinstance(location.start, BeforePosition)
 
 
-def _warn_summary(contig_id: str, parsed: ParsedRecord) -> None:
+def _warn_summary(contig_id: str, parsed: ParsedRecord) -> str | None:
     parts = [f"{reason}: {count}" for reason, count in _skip_counts(parsed)]
     untranslatable = sum(gene.protein_sequence is None for gene in parsed.genes)
     if untranslatable:
@@ -307,9 +373,11 @@ def _warn_summary(contig_id: str, parsed: ParsedRecord) -> None:
         parts.append(f"{parsed.trimmed} trimmed to whole codons")
     if parsed.unparsed:
         parts.append(f"{parsed.unparsed} with an unparseable location")
-    if parts:
-        message = f"contig {contig_id}: " + "; ".join(parts)
-        warnings.warn(message, AnnotationWarning, stacklevel=3)
+    if not parts:
+        return None
+    message = f"contig {contig_id}: " + "; ".join(parts)
+    warnings.warn(message, AnnotationWarning, stacklevel=3)
+    return message
 
 
 def _skip_counts(parsed: ParsedRecord) -> list[tuple[str, int]]:

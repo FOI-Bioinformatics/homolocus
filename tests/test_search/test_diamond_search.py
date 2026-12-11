@@ -1,10 +1,11 @@
 """Running DIAMOND searches (spec 6.1, 6.3, 6.5)."""
 
 import stat
-from pathlib import Path
+import time
 
 import pytest
 
+from fake_tools import fake_diamond
 from homolocus import DiamondSearch, Gene
 from homolocus.models.gene_match import aggregate
 from homolocus.search.diamond import (
@@ -27,30 +28,35 @@ def genes(contig_id: str, *sequences: str | None) -> list[Gene]:
     return [protein_gene(contig_id, n, seq) for n, seq in enumerate(sequences)]
 
 
-def fake_diamond(tmp_path: Path, script: str) -> str:
-    path = tmp_path / "fake-diamond"
-    path.write_text("#!/bin/sh\n" + script, encoding="utf-8")
-    path.chmod(path.stat().st_mode | stat.S_IEXEC)
-    return str(path)
-
-
 # Without DIAMOND
 
 
 def test_missing_executable_gives_a_clear_error() -> None:
-    with pytest.raises(DiamondNotFoundError, match="not found"):
+    with pytest.raises(DiamondNotFoundError, match=r"not found.*install DIAMOND 2\.2\.9 or newer"):
         diamond_version("no-such-diamond-executable")
 
 
 def test_version_is_read_from_the_executable(tmp_path) -> None:
-    executable = fake_diamond(tmp_path, 'echo "diamond version 2.1.0"\n')
-    assert diamond_version(executable) == "2.1.0"
+    executable = fake_diamond(tmp_path, 'echo "diamond version 2.2.9"\n')
+    assert diamond_version(executable) == "2.2.9"
+
+
+def test_a_diamond_command_that_runs_over_its_timeout_is_stopped(tmp_path, proteins) -> None:
+    executable = fake_diamond(
+        tmp_path,
+        'if [ "$1" = version ]; then echo "diamond version 2.2.9"; exit 0; fi\nexec sleep 30\n',
+    )
+    index = ProteinIndex.build(genes("r", proteins.random(50)), genes("t", proteins.random(50)))
+    started = time.monotonic()
+    with pytest.raises(DiamondError, match=r"DIAMOND makedb did not finish within 0\.5 s"):
+        search(index, DiamondSearch(timeout=0.5), tmp_path / "raw.tsv", executable=executable)
+    assert time.monotonic() - started < 10
 
 
 def test_failing_diamond_raises_with_its_message(tmp_path, proteins) -> None:
     executable = fake_diamond(
         tmp_path,
-        'if [ "$1" = version ]; then echo "diamond version 2.1.0"; exit 0; fi\n'
+        'if [ "$1" = version ]; then echo "diamond version 2.2.9"; exit 0; fi\n'
         'echo "database error" >&2; exit 3\n',
     )
     index = ProteinIndex.build(genes("r", proteins.random(50)), genes("t", proteins.random(50)))
@@ -138,6 +144,17 @@ def test_self_search_excludes_self_hits_but_keeps_paralogs(tmp_path, proteins) -
         (reference[0].id, reference[1].id),
         (reference[1].id, reference[0].id),
     }
+
+
+@pytest.mark.diamond
+def test_identical_repeat_rich_protein_aligns_over_its_whole_length(tmp_path, proteins) -> None:
+    # Like LEE espF: a unique part followed by four copies of one repeat (spec 6.2).
+    protein = proteins.random(120) + proteins.random(45) * 4
+    index = ProteinIndex.build(genes("r", protein), genes("t", protein))
+    (unmasked,) = aggregate(search(index, DiamondSearch(), tmp_path / "none.tsv"))
+    assert unmasked.query_coverage == 1.0
+    masked = aggregate(search(index, DiamondSearch(masking="tantan"), tmp_path / "tantan.tsv"))
+    assert all(pair.query_coverage < 1.0 for pair in masked)
 
 
 @pytest.mark.diamond

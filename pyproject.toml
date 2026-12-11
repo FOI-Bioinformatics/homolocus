@@ -7,7 +7,7 @@ name = "homolocus"
 version = "0.1.0"
 description = "Find homologous genomic regions in bacterial genomes from the proteins of a reference region, tolerant of gene loss, insertions, duplications and rearrangements."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE"]
 keywords = ["bioinformatics", "genomics", "bacteria", "homology", "synteny", "pathogenicity island"]
@@ -15,25 +15,23 @@ classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
 ]
 # Tested floors, no caps (spec 15). CI's minimum-versions job installs exactly these.
 dependencies = [
-    "biopython>=1.80",
-    "pandas>=2.0",
-    "matplotlib>=3.8",
-    "pyrodigal>=3.0",
+    "biopython>=1.85",
+    "pandas>=2.2.3",
+    "matplotlib>=3.9.2",
+    "pyrodigal>=3.6.2",
 ]
 
 [project.urls]
-Homepage = "https://github.com/emilhaegglund/homolocus"
-Source = "https://github.com/emilhaegglund/homolocus"
-Issues = "https://github.com/emilhaegglund/homolocus/issues"
-Changelog = "https://github.com/emilhaegglund/homolocus/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/FOI-Bioinformatics/homolocus"
+Source = "https://github.com/FOI-Bioinformatics/homolocus"
+Issues = "https://github.com/FOI-Bioinformatics/homolocus/issues"
+Changelog = "https://github.com/FOI-Bioinformatics/homolocus/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [
@@ -66,9 +64,13 @@ markers = [
 source = ["homolocus"]
 branch = true
 
+[tool.coverage.report]
+# The full suite keeps at least this much branch coverage (spec 15).
+fail_under = 98
+
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py313"
 src = ["src", "tests"]
 
 [tool.ruff.format]
@@ -98,7 +100,7 @@ max-complexity = 9
 "tests/**" = ["PLR0913", "PLR0915"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.13"
 strict = true
 files = ["src"]
 untyped_calls_exclude = ["Bio"]  # Biopython functions are largely unannotated

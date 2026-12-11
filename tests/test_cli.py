@@ -1,6 +1,8 @@
 """Command-line interface: ``homolocus find`` (spec 13)."""
 
 import dataclasses
+import gzip
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -11,11 +13,12 @@ from homolocus import (
     DiamondSearch,
     FamilyGrouping,
     GenomeSetResults,
+    PlotOptions,
     RegionDetection,
     RegionFinder,
     ScoringWeights,
 )
-from homolocus.cli import FinderSettings, build_parser, finder_settings, main
+from homolocus.cli import FinderSettings, build_parser, finder_settings, main, plot_options
 from sample_world import GENOME as SAMPLE_GENOME
 from sample_world import results as sample_results
 
@@ -25,6 +28,7 @@ CONFIGS = (
     (FamilyGrouping, ""),
     (RegionDetection, ""),
     (ScoringWeights, "weight-"),
+    (PlotOptions, "plot-"),
 )
 
 
@@ -51,6 +55,7 @@ def test_every_config_field_has_a_documented_flag(capsys) -> None:
         for field in dataclasses.fields(config):
             assert f"--{prefix}{field.name.replace('_', '-')} " in text
     assert "--no-family-grouping" in text
+    assert "--no-plots" in text
 
 
 def test_help_shows_the_dataclass_defaults(capsys) -> None:
@@ -79,9 +84,18 @@ def test_typed_flags_reach_their_settings() -> None:
         "0.7",
         "--weight-order",
         "0.5",
+        "--timeout",
+        "120",
+        "--masking",
+        "tantan",
     )
     assert chosen.search == DiamondSearch(
-        min_identity=40.0, sensitivity="fast", threads=2, max_target_seqs=0
+        min_identity=40.0,
+        sensitivity="fast",
+        threads=2,
+        max_target_seqs=0,
+        timeout=120,
+        masking="tantan",
     )
     assert chosen.detection == RegionDetection(padding_bp=500, min_reference_coverage=0.6)
     assert chosen.family_grouping == FamilyGrouping(family_min_coverage=0.7)
@@ -97,6 +111,7 @@ def test_family_grouping_can_be_disabled_or_retuned() -> None:
     "options",
     [
         ["--sensitivity", "bogus"],
+        ["--masking", "seg"],
         ["--min-identity", "high"],
         ["--padding-bp", "1.5"],
         ["--no-family-grouping", "--family-min-identity", "95"],
@@ -131,28 +146,6 @@ def test_top_level_help_describes_the_tool(capsys) -> None:
     assert "homolocus find" in capsys.readouterr().out
 
 
-@pytest.fixture
-def inputs(tmp_path, dna, make_record):
-    """Command-line arguments for a readable GenBank reference and target."""
-    reference = genbank(tmp_path / "ref.gbk", "ref", dna, make_record)
-    target = genbank(tmp_path / "target.gbk", "t1", dna, make_record)
-    output = tmp_path / "out"
-    return ["find", "--reference", str(reference), "--genome", str(target), "--output", str(output)]
-
-
-@pytest.fixture
-def finder_calls(monkeypatch):
-    """Replace the search with the sample results and record each RegionFinder used."""
-    calls = []
-
-    def fake_find(finder, genome):
-        calls.append((finder, genome))
-        return sample_results()
-
-    monkeypatch.setattr(RegionFinder, "find", fake_find)
-    return calls
-
-
 def test_find_reads_inputs_runs_the_finder_and_writes_the_output(inputs, finder_calls) -> None:
     assert main([*inputs, "--min-identity", "40", "--no-family-grouping"]) == 0
     ((finder, genome),) = finder_calls
@@ -164,6 +157,30 @@ def test_find_reads_inputs_runs_the_finder_and_writes_the_output(inputs, finder_
     output = inputs[-1]
     for name in ("summary.tsv", "analysis.json", "plots/regions.png"):
         assert (Path(output) / name).is_file()
+
+
+def gzip_inputs(argv: list[str]) -> list[str]:
+    """The same arguments with the reference and genome files gzip-compressed."""
+    compressed = list(argv)
+    for flag in ("--reference", "--genome"):
+        at = argv.index(flag) + 1
+        path = Path(argv[at])
+        target = path.with_name(path.name + ".gz")
+        target.write_bytes(gzip.compress(path.read_bytes()))
+        compressed[at] = str(target)
+    return compressed
+
+
+def test_gzip_reference_and_genome_are_read_and_named_without_gz(
+    inputs, finder_calls, tmp_path
+) -> None:
+    names = tmp_path / "names.tsv"
+    names.write_text("target.gbk.gz\tE. coli K-12\n", encoding="utf-8")
+    assert main([*gzip_inputs(inputs), "--names", str(names)]) == 0
+    ((finder, genome),) = finder_calls
+    assert len(finder.reference.genes) == 3
+    assert (genome.name, genome.label) == ("target", "E. coli K-12")
+    assert len(list(genome.genes())) == 3
 
 
 def test_reference_coordinates_are_one_based(inputs, finder_calls) -> None:
@@ -204,12 +221,18 @@ def test_an_invalid_region_fails_with_a_one_line_error(inputs, capsys) -> None:
     assert capsys.readouterr().err.startswith("homolocus: error: ")
 
 
+def error_line(err: str) -> str:
+    """The last stderr line, after any progress lines; there must be no traceback."""
+    assert "Traceback" not in err
+    return err.splitlines()[-1]
+
+
 def test_missing_diamond_fails_with_a_one_line_error(inputs, monkeypatch, capsys) -> None:
     monkeypatch.setenv("PATH", "")
     assert main(inputs) == 1
-    err = capsys.readouterr().err
-    assert err.startswith("homolocus: error: ")
-    assert "DIAMOND" in err
+    error = error_line(capsys.readouterr().err)
+    assert error.startswith("homolocus: error: ")
+    assert "DIAMOND" in error
 
 
 def test_find_prints_one_line_per_candidate_then_the_output(inputs, finder_calls, capsys) -> None:
@@ -334,9 +357,8 @@ def test_genomes_with_the_same_file_name_are_rejected(inputs, tmp_path, dna, mak
     genome_at = inputs.index("--genome") + 1
     argv = [*inputs[: genome_at + 1], str(clash), *inputs[genome_at + 1 :]]
     assert main(argv) == 1
-    err = capsys.readouterr().err
-    assert err.startswith("homolocus: error: duplicate genome name 'target'")
-    assert len(err.splitlines()) == 1
+    error = error_line(capsys.readouterr().err)
+    assert error.startswith("homolocus: error: duplicate genome name 'target'")
 
 
 @pytest.mark.diamond
@@ -399,9 +421,8 @@ def test_a_malformed_names_file_fails_before_any_search(
 ) -> None:
     argv = with_names(two_targets, tmp_path, "target.gbk E. coli K-12\n")
     assert main(argv) == 1
-    err = capsys.readouterr().err
-    assert err.startswith("homolocus: error: names file line 1: expected a file name")
-    assert len(err.splitlines()) == 1
+    error = error_line(capsys.readouterr().err)
+    assert error.startswith("homolocus: error: names file line 1: expected a file name")
     assert find_all_calls == []
 
 
@@ -419,3 +440,48 @@ def test_names_order_a_real_two_genome_run(tmp_path, dna, make_record, capsys) -
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("Second  #1 candidate_001")
     assert lines[1].startswith("First  #1 candidate_001")
+
+
+def test_an_interrupted_run_stops_with_one_line_and_exit_130(inputs, monkeypatch, capsys) -> None:
+    def interrupted(finder, genome):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(RegionFinder, "find", interrupted)
+    assert main(inputs) == 130
+    captured = capsys.readouterr()
+    assert error_line(captured.err) == "homolocus: interrupted"
+    assert captured.out == ""
+
+
+def plots_of(*options: str) -> PlotOptions | None:
+    return plot_options(build_parser().parse_args([*REQUIRED, *options]))
+
+
+def test_plot_flags_build_the_plot_options() -> None:
+    assert plots_of() == PlotOptions()
+    assert plots_of("--plot-candidates", "0", "--plot-lines-per-page", "10") == PlotOptions(0, 10)
+    assert plots_of("--no-plots") is None
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--no-plots", "--plot-candidates", "1"], "--no-plots cannot be combined"),
+        (["--plot-lines-per-page", "1"], "lines_per_page 1 must be at least 2"),
+    ],
+)
+def test_conflicting_or_invalid_plot_flags_are_usage_errors(
+    inputs, capsys, options, message
+) -> None:
+    with pytest.raises(SystemExit) as stop:
+        main([*inputs, *options])
+    assert stop.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_no_plots_writes_tables_and_metadata_only(inputs, finder_calls) -> None:
+    assert main([*inputs, "--no-plots"]) == 0
+    output = Path(inputs[-1])
+    assert (output / "summary.tsv").is_file()
+    assert not (output / "plots").exists()
+    assert json.loads((output / "analysis.json").read_text())["parameters"]["plots"] is None

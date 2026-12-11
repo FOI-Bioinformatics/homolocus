@@ -8,19 +8,28 @@ and the dataclass defaults apply. Coordinates on the command line are
 
 import argparse
 import dataclasses
+import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
+from importlib.metadata import version
 from typing import Any, Literal, get_args, get_origin, get_type_hints
 
-from homolocus.config import DiamondSearch, FamilyGrouping, RegionDetection, ScoringWeights
+from homolocus.config import (
+    DiamondSearch,
+    FamilyGrouping,
+    PlotOptions,
+    RegionDetection,
+    ScoringWeights,
+)
 from homolocus.coordinates import to_one_based
 from homolocus.finder import RegionFinder
 from homolocus.genome_names import apply_genome_names, read_genome_names
 from homolocus.models.genome import Genome
 from homolocus.models.reference import ReferenceRegion
 from homolocus.results import GenomeSetResults, RegionResults, candidate_flags
-from homolocus.search.diamond import DiamondError
+from homolocus.search.diamond import DiamondError, DiamondNotFoundError, diamond_version
 
 OPTION_HELP = {
     "evalue": "pair-level E-value threshold",
@@ -30,6 +39,8 @@ OPTION_HELP = {
     "max_hsps": "DIAMOND HSPs per pair; 0 reports all",
     "hsp_evalue": "per-HSP E-value cutoff passed to DIAMOND",
     "threads": "DIAMOND threads; unset leaves DIAMOND's default",
+    "timeout": "seconds each DIAMOND command may run before it is stopped",
+    "masking": "DIAMOND masking of repeats and low-complexity regions: %(choices)s",
     "family_min_identity": "identity linking paralogs into a family, percent",
     "family_min_coverage": "coverage both paralogs must reach, fraction",
     "min_matches": "minimum represented families per candidate (at least 2)",
@@ -51,6 +62,8 @@ OPTION_HELP = {
     "order": "weight of the order component",
     "orientation": "weight of the orientation component",
     "spacing": "weight of the spacing component",
+    "candidates": "candidates drawn per genome in the overview; 0 draws all",
+    "lines_per_page": "most lines per overview page, reference line included",
 }
 """Help text for every configuration field, keyed by field name."""
 
@@ -59,8 +72,14 @@ _CONFIG_GROUPS: tuple[tuple[str, type, str], ...] = (
     ("family grouping", FamilyGrouping, ""),
     ("region detection", RegionDetection, ""),
     ("scoring weights", ScoringWeights, "weight_"),
+    ("plots", PlotOptions, "plot_"),
 )
 _DISABLE_FLAGS = {"family_min_identity": ("--no-family-grouping", "do not group paralogs")}
+
+EXIT_INTERRUPTED = 130
+"""Exit code after Ctrl-C, the shell convention for termination by SIGINT."""
+
+_LOG_LEVELS = {"quiet": logging.WARNING, "normal": logging.INFO, "verbose": logging.DEBUG}
 
 
 @dataclass(frozen=True)
@@ -77,7 +96,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run ``homolocus``; returns the exit code (spec 13).
 
     Usage errors and invalid settings exit with 2 through argparse. Input
-    and run failures print one line to stderr and return 1.
+    and run failures print one line to stderr and return 1. An interrupted
+    run (Ctrl-C) prints one line and returns 130.
     """
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -85,13 +105,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--start and --end must be given together")
     try:
         settings = finder_settings(args)
+        plots = plot_options(args)
     except ValueError as error:
         parser.error(str(error))
     try:
-        results = _find(args, settings)
+        with _progress_on_stderr(_LOG_LEVELS[args.verbosity]):
+            results = _find(args, settings)
+            results.write(args.output, plots)
     except (OSError, ValueError, DiamondError) as error:
         sys.stderr.write(f"homolocus: error: {error}\n")
         return 1
+    except KeyboardInterrupt:
+        sys.stderr.write("homolocus: interrupted\n")
+        return EXIT_INTERRUPTED
     sys.stdout.write("".join(f"{line}\n" for line in summary_lines(results, args.output)))
     return 0
 
@@ -122,11 +148,18 @@ def _candidate_lines(results: RegionResults) -> list[str]:
 def build_parser() -> argparse.ArgumentParser:
     """The ``homolocus`` argument parser with its ``find`` command."""
     parser = argparse.ArgumentParser(prog="homolocus", description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--version", action=_VersionAction, help="show the homolocus and DIAMOND versions"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     find = commands.add_parser("find", help="find regions homologous to a reference region")
     _add_inputs(find)
+    _add_verbosity(find)
     for title, config, prefix in _CONFIG_GROUPS:
         _add_config_group(find.add_argument_group(title), config, prefix)
+    find.add_argument(
+        "--no-plots", action="store_true", help="write tables and analysis.json only, no plots"
+    )
     return parser
 
 
@@ -141,6 +174,20 @@ def finder_settings(args: argparse.Namespace) -> FinderSettings:
         detection=RegionDetection(**_given(args, RegionDetection, "")),
         scoring=ScoringWeights(**_given(args, ScoringWeights, "weight_")),
     )
+
+
+def plot_options(args: argparse.Namespace) -> PlotOptions | None:
+    """The plot options from parsed flags, or None with ``--no-plots`` (spec 11.4, 13).
+
+    Raises ValueError when ``--no-plots`` is combined with a ``--plot-`` flag
+    or a value breaks a PlotOptions rule.
+    """
+    given = _given(args, PlotOptions, "plot_")
+    if not args.no_plots:
+        return PlotOptions(**given)
+    if given:
+        raise ValueError("--no-plots cannot be combined with --plot- options")
+    return None
 
 
 def _candidate_line(results: RegionResults, rank: int) -> str:
@@ -171,9 +218,7 @@ def _find(args: argparse.Namespace, settings: FinderSettings) -> RegionResults |
         detection=settings.detection,
         scoring=settings.scoring,
     )
-    results = finder.find(genomes[0]) if len(genomes) == 1 else finder.find_all(genomes)
-    results.write(args.output)
-    return results
+    return finder.find(genomes[0]) if len(genomes) == 1 else finder.find_all(genomes)
 
 
 def _add_inputs(parser: argparse.ArgumentParser) -> None:
@@ -200,6 +245,69 @@ def _add_inputs(parser: argparse.ArgumentParser) -> None:
         help="TSV of genome file name, tab, presentation name; sets names and their order",
     )
     inputs.add_argument("--output", required=True, help="output directory")
+
+
+def _add_verbosity(parser: argparse.ArgumentParser) -> None:
+    verbosity = parser.add_mutually_exclusive_group()
+    verbosity.add_argument(
+        "-q",
+        "--quiet",
+        dest="verbosity",
+        action="store_const",
+        const="quiet",
+        help="show only warnings and errors on stderr",
+    )
+    verbosity.add_argument(
+        "-v",
+        "--verbose",
+        dest="verbosity",
+        action="store_const",
+        const="verbose",
+        help="also show each DIAMOND command line",
+    )
+    parser.set_defaults(verbosity="normal")
+
+
+@contextmanager
+def _progress_on_stderr(level: int) -> Iterator[None]:
+    """Show the package's progress messages on stderr while the block runs (spec 13)."""
+    logger = logging.getLogger("homolocus")
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("homolocus: %(message)s"))
+    previous = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(level)
+    try:
+        yield
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(previous)
+
+
+def version_line() -> str:
+    """``homolocus <version> (DIAMOND <version>)``, or ``(DIAMOND not found)``."""
+    try:
+        diamond = f"DIAMOND {diamond_version()}"
+    except DiamondNotFoundError:
+        diamond = "DIAMOND not found"
+    return f"homolocus {version('homolocus')} ({diamond})"
+
+
+class _VersionAction(argparse.Action):
+    """``--version``: print the version line and exit 0."""
+
+    def __init__(self, option_strings: Sequence[str], dest: str, **kwargs: Any) -> None:
+        super().__init__(option_strings, dest, nargs=0, default=argparse.SUPPRESS, **kwargs)
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        sys.stdout.write(version_line() + "\n")
+        parser.exit()
 
 
 def _add_config_group(group: argparse._ArgumentGroup, config: type, prefix: str) -> None:
