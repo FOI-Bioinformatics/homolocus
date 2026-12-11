@@ -285,11 +285,17 @@ def _progress_on_stderr(level: int) -> Iterator[None]:
 
 
 def version_line() -> str:
-    """``homolocus <version> (DIAMOND <version>)``, or ``(DIAMOND not found)``."""
+    """``homolocus <version> (DIAMOND <version>)``, ``(DIAMOND not found)``, or the problem.
+
+    A DIAMOND that is found but cannot be used, such as one older than the
+    minimum, is described instead of raising (spec 13).
+    """
     try:
         diamond = f"DIAMOND {diamond_version()}"
     except DiamondNotFoundError:
         diamond = "DIAMOND not found"
+    except DiamondError as error:
+        diamond = str(error)
     return f"homolocus {version('homolocus')} ({diamond})"
 
 

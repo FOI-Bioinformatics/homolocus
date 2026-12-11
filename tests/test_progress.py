@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -113,6 +114,17 @@ def test_version_without_diamond_still_succeeds(monkeypatch, capsys) -> None:
         main(["--version"])
     assert stop.value.code == 0
     assert capsys.readouterr().out.endswith(" (DIAMOND not found)\n")
+
+
+def test_version_with_too_old_diamond_names_the_problem(tmp_path, monkeypatch, capsys) -> None:
+    old = Path(fake_diamond(tmp_path, 'echo "diamond version 2.1.19"\n'))
+    old.rename(tmp_path / "diamond")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(SystemExit) as stop:
+        main(["--version"])
+    assert stop.value.code == 0
+    out = capsys.readouterr().out
+    assert out.endswith(" (DIAMOND 2.2.9 or newer is required; found 2.1.19)\n")
 
 
 def test_one_candidate_is_reported_in_the_singular(searches, monkeypatch, caplog) -> None:
